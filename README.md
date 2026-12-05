@@ -97,7 +97,7 @@ golf/
 | --- | --- |
 | `/` | Innlogging med gruppenavn og passord. Du kan også lime inn gruppelenken |
 | `/start` | Arrangør. Krever `ORGANIZER_SECRET` |
-| `/g/<slug>` | Gruppen. Krever innlogging når passordet er satt. Token-lenken virker til passordet er satt |
+| `/g/<slug>` | Gruppen. Uten sesjon kommer du til innlogging. Token-lenken åpner gruppen til passordet er satt |
 | `/baner` | Felles baner. Åpen for alle. POST er begrenset |
 | `/health` | Ingen database |
 
