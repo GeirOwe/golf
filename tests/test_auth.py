@@ -260,6 +260,147 @@ def test_repeated_login_and_start_tries_are_rejected(tmp_path, monkeypatch):
     assert "Fjord" not in still.get_data(as_text=True)
 
 
+def test_login_limit_follows_the_client_and_the_last_forwarded_address(tmp_path, monkeypatch):
+    monkeypatch.setitem(app.config, "RATE_LIMIT_LOGIN", 5)
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/start/groups", data={"name": "Fjord", "password": "hemmelig"})
+    locked = {"X-Forwarded-For": "203.0.113.5"}
+    for _ in range(5):
+        bad = client.post(
+            "/inn",
+            data={"group": "Fjord", "password": "feil"},
+            headers=locked,
+        )
+        assert bad.status_code == 200
+    blocked = client.post(
+        "/inn",
+        data={"group": "Fjord", "password": "feil"},
+        headers=locked,
+    )
+    assert blocked.status_code == 429
+    assert "For mange forsøk. Vent og prøv igjen." in blocked.get_data(as_text=True)
+
+    other = client.post(
+        "/inn",
+        data={"group": "Fjord", "password": "feil"},
+        headers={"X-Forwarded-For": "203.0.113.9"},
+    )
+    assert other.status_code == 200
+    assert "Feil gruppenavn eller passord." in other.get_data(as_text=True)
+
+    shared = client.post(
+        "/inn",
+        data={"group": "Fjord", "password": "feil"},
+        headers={"X-Forwarded-For": "198.51.100.1, 203.0.113.5"},
+    )
+    assert shared.status_code == 429
+    assert "For mange forsøk. Vent og prøv igjen." in shared.get_data(as_text=True)
+
+
+def test_start_limit_follows_the_client_address(tmp_path, monkeypatch):
+    monkeypatch.setitem(app.config, "RATE_LIMIT_START", 5)
+    client = _client(tmp_path)
+    opened = client.post(
+        "/start",
+        data={"secret": "verify-secret"},
+        headers={"X-Forwarded-For": "203.0.113.9"},
+    )
+    assert opened.status_code == 200
+    created = client.post(
+        "/start/groups",
+        data={"name": "Fjord", "password": "hemmelig"},
+        headers={"X-Forwarded-For": "203.0.113.9"},
+    )
+    assert created.status_code == 302
+    locked = {"X-Forwarded-For": "203.0.113.5"}
+    for _ in range(5):
+        missed = client.post("/start", data={"secret": "feil"}, headers=locked)
+        assert missed.status_code == 200
+        assert "Feil kode." in missed.get_data(as_text=True)
+    blocked = client.post("/start", data={"secret": "feil"}, headers=locked)
+    assert blocked.status_code == 429
+    blocked_body = blocked.get_data(as_text=True)
+    assert "For mange forsøk. Vent og prøv igjen." in blocked_body
+    assert "Fjord" not in blocked_body
+    still = client.post(
+        "/start",
+        data={"secret": "feil"},
+        headers={"X-Forwarded-For": "203.0.113.9"},
+    )
+    assert still.status_code == 200
+    still_body = still.get_data(as_text=True)
+    assert "Feil kode." in still_body
+    assert "Fjord" not in still_body
+
+
+def test_course_post_limit_follows_the_client_address(tmp_path, monkeypatch):
+    monkeypatch.setitem(app.config, "RATE_LIMIT_BANER", 2)
+    client = _client(tmp_path)
+    assert client.get("/baner", headers={"X-Forwarded-For": "203.0.113.5"}).status_code == 200
+    locked = {"X-Forwarded-For": "203.0.113.5"}
+    first = client.post("/baner", headers=locked)
+    second = client.post("/baner", headers=locked)
+    assert first.status_code != 429
+    assert second.status_code != 429
+    third = client.post("/baner", headers=locked)
+    assert third.status_code == 429
+    assert "For mange forsøk. Vent og prøv igjen." in third.get_data(as_text=True)
+    other = client.post("/baner", headers={"X-Forwarded-For": "203.0.113.9"})
+    assert other.status_code != 429
+    assert client.get("/baner", headers={"X-Forwarded-For": "203.0.113.5"}).status_code == 200
+
+
+def test_login_limit_is_per_group(tmp_path, monkeypatch):
+    monkeypatch.setitem(app.config, "RATE_LIMIT_LOGIN", 5)
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/start/groups", data={"name": "Fjord", "password": "hemmelig"})
+    client.post("/start/groups", data={"name": "Algarve", "password": "annen"})
+    forwarded = {"X-Forwarded-For": "203.0.113.5"}
+    for _ in range(4):
+        fjord = client.post(
+            "/inn",
+            data={"group": "Fjord", "password": "feil"},
+            headers=forwarded,
+        )
+        algarve = client.post(
+            "/inn",
+            data={"group": "Algarve", "password": "feil"},
+            headers=forwarded,
+        )
+        assert fjord.status_code == 200
+        assert algarve.status_code == 200
+    opened = client.post(
+        "/inn",
+        data={"group": "Fjord", "password": "hemmelig"},
+        headers=forwarded,
+    )
+    assert opened.status_code == 302
+    assert opened.headers["Location"] == "/g/fjord"
+    fifth = client.post(
+        "/inn",
+        data={"group": "Algarve", "password": "feil"},
+        headers=forwarded,
+    )
+    assert fifth.status_code == 200
+    assert "Feil gruppenavn eller passord." in fifth.get_data(as_text=True)
+    sixth = client.post(
+        "/inn",
+        data={"group": "Algarve", "password": "feil"},
+        headers=forwarded,
+    )
+    assert sixth.status_code == 429
+    assert "For mange forsøk. Vent og prøv igjen." in sixth.get_data(as_text=True)
+    again = client.post(
+        "/inn",
+        data={"group": "Fjord", "password": "feil"},
+        headers=forwarded,
+    )
+    assert again.status_code == 200
+    assert "Feil gruppenavn eller passord." in again.get_data(as_text=True)
+
+
 def test_course_posts_stop_after_the_limit(tmp_path, monkeypatch):
     monkeypatch.setitem(app.config, "RATE_LIMIT_BANER", 2)
     client = _client(tmp_path)

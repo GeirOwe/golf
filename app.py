@@ -11,6 +11,7 @@ from flask_wtf.csrf import CSRFError, CSRFProtect
 from sqlalchemy import delete, inspect, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import (
@@ -645,6 +646,7 @@ def create_app():
     app.config["RATE_LIMIT_START"] = RATE_LIMIT_START
     app.config["RATE_LIMIT_BANER"] = RATE_LIMIT_BANER
     app.config["RATE_LIMIT_WINDOW"] = RATE_LIMIT_WINDOW
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
     return app
 
 app = create_app()
@@ -943,6 +945,11 @@ def _rate_key(kind):
     return kind + ":" + _remote_addr()
 
 
+def _login_key(group):
+    group_id = "-" if group is None else str(group.id)
+    return "login:" + _remote_addr() + ":" + group_id
+
+
 def _rate_window():
     return timedelta(seconds=app.config["RATE_LIMIT_WINDOW"])
 
@@ -1009,22 +1016,23 @@ def _too_many():
 
 @app.route("/inn", methods=["POST"])
 def inn():
-    if _attempt_at_limit(_rate_key("login"), app.config["RATE_LIMIT_LOGIN"]):
-        return _too_many()
     typed = request.form.get("group")
     if typed is None:
         typed = ""
     password = request.form.get("password") or ""
     nxt = request.form.get("next") or ""
     group = _group_for_login(typed)
+    key = _login_key(group)
+    if _attempt_at_limit(key, app.config["RATE_LIMIT_LOGIN"]):
+        return _too_many()
     if group is None or group.password_hash is None:
         check_password_hash(_DUMMY_PASSWORD_HASH, password)
-        _bump_attempts(_rate_key("login"))
+        _bump_attempts(key)
         return _gate_page(typed, "Feil gruppenavn eller passord.", next_path=nxt)
     if not check_password_hash(group.password_hash, password):
-        _bump_attempts(_rate_key("login"))
+        _bump_attempts(key)
         return _gate_page(typed, "Feil gruppenavn eller passord.", next_path=nxt)
-    _clear_attempts(_rate_key("login"))
+    _clear_attempts(key)
     session["group_id"] = group.id
     return redirect(_next_for(nxt, group.slug) or "/g/" + group.slug)
 
