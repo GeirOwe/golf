@@ -285,3 +285,170 @@ def test_removed_routes_are_gone(tmp_path):
     client = _client(tmp_path)
     for path in ("/players", "/ai-story", "/flights", "/finale", "/admin"):
         assert client.get(path).status_code == 404
+
+
+def _group_id(name):
+    from database import Group
+
+    with app.app_context():
+        return Group.query.filter_by(name=name).one().id
+
+
+def test_organizer_deletes_the_group_and_keeps_the_course(tmp_path):
+    from datetime import date
+
+    from database import CourseTee, GolfCourse, Group, GroupAlias, Player, Round, RoundScore, Trip
+
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    created = client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    assert created.status_code == 302
+    path = created.headers["Location"]
+    kept = client.post("/start/groups", data={"name": "Algarve", "password": "gruppa"})
+    assert kept.status_code == 302
+    enter_group(client, path)
+    added = client.post(path + "/players", data={"name": "Ada", "handicap": "12.4"})
+    assert added.status_code == 302
+    with app.app_context():
+        player_id = Player.query.filter_by(name="Ada").one().id
+    trip = client.post(
+        path + "/trips",
+        data={
+            "name": "Høsttur",
+            "destination_name": "Larvik",
+            "player_ids": [player_id],
+        },
+    )
+    assert trip.status_code == 302
+    trip_path = trip.headers["Location"]
+    with app.app_context():
+        course = GolfCourse(name="Verify Hills", facility="Lisboa")
+        course.tees.append(CourseTee(
+            name="Blå",
+            gender="Herre",
+            par=72,
+            course_rating=71.2,
+            slope_rating=125,
+        ))
+        db.session.add(course)
+        db.session.commit()
+        course_id = course.id
+        tee_id = course.tees[0].id
+    saved = client.post(
+        trip_path + "/rounds",
+        data={
+            "course_id": course_id,
+            "tee_id": tee_id,
+            "play_date": date.today().isoformat(),
+            "tee_time": "09:30",
+        },
+    )
+    assert saved.status_code == 302
+    with app.app_context():
+        round_id = Round.query.one().id
+    scored = client.post(
+        f"{trip_path}/rounds/{round_id}/scores",
+        data={f"score_{player_id}": "36"},
+    )
+    assert scored.status_code == 302
+    renamed = client.post(path + "/navn", data={"name": "Kyst"})
+    assert renamed.status_code == 302
+    assert renamed.headers["Location"] == "/g/kyst"
+    group_id = _group_id("Kyst")
+    from sqlalchemy import event
+
+    def _enforce_foreign_keys(dbapi_connection, _record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    with app.app_context():
+        engine = db.session.get_bind()
+        event.listen(engine, "connect", _enforce_foreign_keys)
+        db.session.remove()
+        engine.dispose()
+    start = client.get("/start")
+    assert "Slett gruppe" in start.get_data(as_text=True)
+    deleted = client.post(f"/start/groups/{group_id}/delete", data={"name": "Kyst"})
+    assert deleted.status_code == 302
+    assert deleted.headers["Location"] == "/start"
+    page = client.get(deleted.headers["Location"])
+    body = page.get_data(as_text=True)
+    assert page.status_code == 200
+    assert "Kyst" not in body
+    assert "Fjord" not in body
+    assert "Algarve" in body
+    assert client.get("/g/kyst").status_code == 404
+    assert client.get("/g/fjord").status_code == 404
+    courses = client.get("/baner")
+    assert courses.status_code == 200
+    assert "Verify Hills" in courses.get_data(as_text=True)
+    assert "1 tee" in courses.get_data(as_text=True)
+    with app.app_context():
+        assert Player.query.count() == 0
+        assert Trip.query.count() == 0
+        assert Round.query.count() == 0
+        assert RoundScore.query.count() == 0
+        assert GroupAlias.query.count() == 0
+        assert Group.query.filter_by(name="Kyst").count() == 0
+        assert Group.query.filter_by(name="Algarve").count() == 1
+        assert GolfCourse.query.filter_by(name="Verify Hills").count() == 1
+        assert CourseTee.query.count() == 1
+
+
+def test_wrong_delete_name_keeps_the_group(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    created = client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    assert created.status_code == 302
+    rejected = client.post(
+        f"/start/groups/{_group_id('Fjord')}/delete",
+        data={"name": "fjord"},
+    )
+    assert rejected.status_code == 200
+    body = rejected.get_data(as_text=True)
+    assert "Skriv gruppenavnet." in body
+    assert "Fjord" in body
+    assert "Slett gruppe" in body
+    assert client.get("/g/fjord").status_code == 302
+
+
+def test_a_visitor_cannot_delete_a_group(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    visitor = app.test_client()
+    denied = visitor.post(
+        f"/start/groups/{_group_id('Fjord')}/delete",
+        data={"name": "Fjord"},
+    )
+    assert denied.status_code == 200
+    body = denied.get_data(as_text=True)
+    assert "Kode" in body
+    assert "Fjord" not in body
+    assert "Slett gruppe" not in body
+    kept = client.get("/start")
+    assert kept.status_code == 200
+    assert "Fjord" in kept.get_data(as_text=True)
+
+
+def test_delete_without_csrf_keeps_the_group(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    posted = client.post(
+        f"/start/groups/{_group_id('Fjord')}/delete",
+        data={"name": "Fjord"},
+        csrf=False,
+    )
+    assert posted.status_code == 400
+    kept = client.get("/start")
+    assert kept.status_code == 200
+    assert "Fjord" in kept.get_data(as_text=True)
+
+
+def test_delete_of_a_missing_group_is_not_found(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    missing = client.post("/start/groups/999999/delete", data={"name": "Fjord"})
+    assert missing.status_code == 404

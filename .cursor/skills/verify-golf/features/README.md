@@ -21,7 +21,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 - List tables hide cell text in the accessibility snapshot. Read `document.body.innerText` and keep the screenshot.
 - Run browser actions through `cursor-ide-browser`.
 - A mutation is proved by doing it in the browser, reopening a user-facing page, and running `verify-golf sql` read-only against the scratch file.
-- Do not submit `Slett`, `Slett tur`, or `Fjern`. Those controls are out of bounds even on the scratch database.
+- Do not submit `Slett`, `Slett tur`, `Slett gruppe`, or `Fjern`. Those controls are out of bounds even on the scratch database.
 - Leave proof artifacts in place during cleanup.
 
 ## Proof and skip reporting

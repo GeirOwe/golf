@@ -8,7 +8,7 @@ from urllib.parse import quote
 from dotenv import load_dotenv
 from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
-from sqlalchemy import delete, inspect, text, update
+from sqlalchemy import delete, inspect, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -1084,6 +1084,50 @@ def set_organizer_password(group_id):
         )
     group.password_hash = password_hash
     db.session.commit()
+    return redirect(url_for("start"))
+
+
+def _delete_group(group):
+    """Delete one group. Courses, tees, and holes stay. One commit."""
+    group_id = group.id
+
+    def trip_ids():
+        return select(Trip.id).where(Trip.group_id == group_id)
+
+    def round_ids():
+        return select(Round.id).where(Round.trip_id.in_(trip_ids()))
+
+    def player_ids():
+        return select(Player.id).where(Player.group_id == group_id)
+
+    db.session.execute(delete(RoundScore).where(RoundScore.round_id.in_(round_ids())))
+    db.session.execute(delete(Round).where(Round.trip_id.in_(trip_ids())))
+    db.session.execute(delete(TripPlayer).where(TripPlayer.trip_id.in_(trip_ids())))
+    db.session.execute(delete(Trip).where(Trip.group_id == group_id))
+    db.session.execute(delete(RoundScore).where(RoundScore.player_id.in_(player_ids())))
+    db.session.execute(delete(Player).where(Player.group_id == group_id))
+    db.session.execute(delete(GroupAlias).where(GroupAlias.group_id == group_id))
+    db.session.execute(delete(Group).where(Group.id == group_id))
+    db.session.commit()
+
+
+@app.route("/start/groups/<int:group_id>/delete", methods=["POST"])
+def delete_group(group_id):
+    if not _organizer_open():
+        return render_template("organizer.html", organizer=False, rejected=False)
+    group = Group.query.filter_by(id=group_id).one_or_none()
+    if group is None:
+        abort(404)
+    typed = (request.form.get("name") or "").strip()
+    if typed != group.name.strip():
+        return render_template(
+            "organizer.html",
+            organizer=True,
+            groups=_organizer_groups(),
+            delete_error="Skriv gruppenavnet.",
+            delete_group_id=group.id,
+        )
+    _delete_group(group)
     return redirect(url_for("start"))
 
 

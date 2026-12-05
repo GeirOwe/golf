@@ -52,7 +52,7 @@ flask --app app run
 
 Tabellene opprettes ved første vanlige sideforespørsel. `/health` gjør det ikke.
 
-Åpne `/start` og skriv `ORGANIZER_SECRET` for å opprette en gruppe. Gruppen krever et passord. Du logger inn på forsiden med gruppenavn og passord. Forsiden har ikke et felt for en innlimt lenke. `/start` viser ikke tokenet.
+Åpne `/start` og skriv `ORGANIZER_SECRET` for å opprette en gruppe. Gruppen krever et passord. Du logger inn på forsiden med gruppenavn og passord. Forsiden har ikke et felt for en innlimt lenke. `/start` viser ikke tokenet. Arrangøren sletter en gruppe fra `/start` ved å skrive gruppenavnet.
 
 POST-skjemaene sender et CSRF-token. For mange forsøk på innlogging og på `/start` blir avvist. `/baner` er åpen for alle, og POST mot `/baner` stopper etter for mange forsøk.
 
@@ -96,7 +96,7 @@ golf/
 | Sti | Merknad |
 | --- | --- |
 | `/` | Innlogging med gruppenavn og passord |
-| `/start` | Arrangør. Krever `ORGANIZER_SECRET`. Viser ikke tokenet |
+| `/start` | Arrangør. Krever `ORGANIZER_SECRET`. Viser ikke tokenet. Sletting krever gruppenavnet |
 | `/g/<slug>` | Gruppen. Uten sesjon kommer du til innlogging. `/g/<token>` åpner en gruppe uten passord |
 | `/baner` | Felles baner. Åpen for alle. POST er begrenset |
 | `/health` | Ingen database |

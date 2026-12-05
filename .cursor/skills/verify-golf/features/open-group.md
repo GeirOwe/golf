@@ -30,3 +30,4 @@ Preconditions:
 - A missing page has the title and heading `Fore!` and the sentence `Du er out of bounds - siden du leter etter finnes ikke.` The home heading is `Innlogging`.
 - The document title is not `Hjem - Lisboa Høst`.
 - Creating a group does not print the token. `/start` says `Passord satt` and does not show the token.
+- Do not submit `Slett gruppe`.

@@ -53,6 +53,17 @@
         </div>
         <button class="btn btn--primary" type="submit">Lagre</button>
       </form>
+      <form class="form" method="post" action="{{ url_for('delete_group', group_id=group.id) }}">
+        {% include "_csrf.html" %}
+        <div class="field">
+          <label for="delete-name-{{ group.id }}">Gruppenavn</label>
+          <input class="input" id="delete-name-{{ group.id }}" name="name" autocomplete="off">
+          {% if delete_group_id == group.id and delete_error %}
+          <p class="field__error">{{ delete_error }}</p>
+          {% endif %}
+        </div>
+        <button class="btn btn--danger" type="submit">Slett gruppe</button>
+      </form>
     </li>
     {% endfor %}
   </ul>

@@ -94,7 +94,7 @@ Stable handles are the visible labels and link text, not coordinates:
 
 Organizer work starts at `/start` with `Kode` `verify-secret`, unless an earlier cookie on `127.0.0.1` already signed that session in. The create form includes `Gruppenavn` and `Passord`. `Passord` is required. Home does not link to course registration. The group, the trip, and the round form do, through `Baner` to `/baner`.
 
-Do not submit `Slett`, `Slett tur`, or `Fjern`. Cleanup removes the scratch directory; it does not delete rows through the app.
+Do not submit `Slett`, `Slett tur`, `Slett gruppe`, or `Fjern`. Cleanup removes the scratch directory; it does not delete rows through the app.
 
 The weather image on a trip is loaded from yr.no when the trip has a Yr-id. A missing image is not an application failure.
 
