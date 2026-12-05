@@ -3,14 +3,15 @@ import os
 import re
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import quote, urlparse
+from urllib.parse import quote
 
 from dotenv import load_dotenv
 from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
-from sqlalchemy import delete, inspect, text, update
+from sqlalchemy import delete, inspect, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import (
@@ -645,6 +646,7 @@ def create_app():
     app.config["RATE_LIMIT_START"] = RATE_LIMIT_START
     app.config["RATE_LIMIT_BANER"] = RATE_LIMIT_BANER
     app.config["RATE_LIMIT_WINDOW"] = RATE_LIMIT_WINDOW
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
     return app
 
 app = create_app()
@@ -837,50 +839,19 @@ def health():
     return {"status": "ok"}, 200
 
 
-def _group_link(raw):
-    text = (raw or "").strip()
-    if not text or text.startswith("//") or "\\" in text:
-        return None
-    if "://" in text:
-        path = urlparse(text).path or ""
-    else:
-        path = text.split("?", 1)[0].split("#", 1)[0]
-    if not path.startswith("/g/"):
-        return None
-    token = path[3:].split("/", 1)[0]
-    if not token or token in {".", ".."}:
-        return None
-    if ".." in path.split("/"):
-        return None
-    return path
-
-
-def _gate_page(group_text, login_error=None, link="", error=None, next_path=""):
+def _gate_page(group_text, login_error=None, next_path=""):
     return render_template(
         "gate.html",
         group_text=group_text,
         login_error=login_error,
-        link=link,
-        error=error,
         next_path=_local_next(next_path),
     )
 
 
-@app.route("/", methods=["GET", "POST"])
+@app.route("/")
 def home():
-    error = None
-    link = ""
-    if request.method == "POST":
-        link = (request.form.get("link") or "").strip()
-        target = _group_link(link)
-        if target is None:
-            error = "Lim inn lenken til gruppen."
-        else:
-            return redirect(target)
     return _gate_page(
         request.args.get("gruppe") or "",
-        link=link,
-        error=error,
         next_path=request.args.get("next") or "",
     )
 
@@ -941,6 +912,11 @@ def _remote_addr():
 
 def _rate_key(kind):
     return kind + ":" + _remote_addr()
+
+
+def _login_key(group):
+    group_id = "-" if group is None else str(group.id)
+    return "login:" + _remote_addr() + ":" + group_id
 
 
 def _rate_window():
@@ -1009,22 +985,23 @@ def _too_many():
 
 @app.route("/inn", methods=["POST"])
 def inn():
-    if _attempt_at_limit(_rate_key("login"), app.config["RATE_LIMIT_LOGIN"]):
-        return _too_many()
     typed = request.form.get("group")
     if typed is None:
         typed = ""
     password = request.form.get("password") or ""
     nxt = request.form.get("next") or ""
     group = _group_for_login(typed)
+    key = _login_key(group)
+    if _attempt_at_limit(key, app.config["RATE_LIMIT_LOGIN"]):
+        return _too_many()
     if group is None or group.password_hash is None:
         check_password_hash(_DUMMY_PASSWORD_HASH, password)
-        _bump_attempts(_rate_key("login"))
+        _bump_attempts(key)
         return _gate_page(typed, "Feil gruppenavn eller passord.", next_path=nxt)
     if not check_password_hash(group.password_hash, password):
-        _bump_attempts(_rate_key("login"))
+        _bump_attempts(key)
         return _gate_page(typed, "Feil gruppenavn eller passord.", next_path=nxt)
-    _clear_attempts(_rate_key("login"))
+    _clear_attempts(key)
     session["group_id"] = group.id
     return redirect(_next_for(nxt, group.slug) or "/g/" + group.slug)
 
@@ -1068,7 +1045,7 @@ def create_group():
         return render_template("organizer.html", organizer=False, rejected=False)
     name = (request.form.get("name") or "").strip()
     error = _group_name_error(name)
-    password_hash, password_error = _password_hash(request.form.get("password") or "", False)
+    password_hash, password_error = _password_hash(request.form.get("password") or "", True)
     if error or password_error:
         return render_template(
             "organizer.html",
@@ -1107,6 +1084,50 @@ def set_organizer_password(group_id):
         )
     group.password_hash = password_hash
     db.session.commit()
+    return redirect(url_for("start"))
+
+
+def _delete_group(group):
+    """Delete one group. Courses, tees, and holes stay. One commit."""
+    group_id = group.id
+
+    def trip_ids():
+        return select(Trip.id).where(Trip.group_id == group_id)
+
+    def round_ids():
+        return select(Round.id).where(Round.trip_id.in_(trip_ids()))
+
+    def player_ids():
+        return select(Player.id).where(Player.group_id == group_id)
+
+    db.session.execute(delete(RoundScore).where(RoundScore.round_id.in_(round_ids())))
+    db.session.execute(delete(Round).where(Round.trip_id.in_(trip_ids())))
+    db.session.execute(delete(TripPlayer).where(TripPlayer.trip_id.in_(trip_ids())))
+    db.session.execute(delete(Trip).where(Trip.group_id == group_id))
+    db.session.execute(delete(RoundScore).where(RoundScore.player_id.in_(player_ids())))
+    db.session.execute(delete(Player).where(Player.group_id == group_id))
+    db.session.execute(delete(GroupAlias).where(GroupAlias.group_id == group_id))
+    db.session.execute(delete(Group).where(Group.id == group_id))
+    db.session.commit()
+
+
+@app.route("/start/groups/<int:group_id>/delete", methods=["POST"])
+def delete_group(group_id):
+    if not _organizer_open():
+        return render_template("organizer.html", organizer=False, rejected=False)
+    group = Group.query.filter_by(id=group_id).one_or_none()
+    if group is None:
+        abort(404)
+    typed = (request.form.get("name") or "").strip()
+    if typed != group.name.strip():
+        return render_template(
+            "organizer.html",
+            organizer=True,
+            groups=_organizer_groups(),
+            delete_error="Skriv gruppenavnet.",
+            delete_group_id=group.id,
+        )
+    _delete_group(group)
     return redirect(url_for("start"))
 
 

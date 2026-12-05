@@ -17,7 +17,7 @@ From the repo root:
 
 The helper creates `.cursor/skills/verify-golf/runs/<run-id>/`, starts `venv/bin/python -m flask --app app run` on `127.0.0.1` and an ephemeral port, and points `DATABASE_URL` at `runs/<run-id>/golf.db`. It sets `FLASK_SKIP_DOTENV=1` and `FLASK_ENV=production` so Flask does not load `.env`. It removes `XAI_API_KEY` and `OPENAI_API_KEY` from the child environment.
 
-Ready means the command printed `ready=1`, `GET /health` returned `{"status":"ok"}`, `GET /` contained `Lenken til gruppen`, and `GET /start` returned 200. The sqlite file then contains `groups`, `players`, `trips`, `trip_players`, `rounds`, `golf_courses`, and `course_tees`. A health check alone is not ready: schema init runs on the first page request. The child environment sets `ORGANIZER_SECRET=verify-secret` and `FLASK_SECRET_KEY=verify-flask-secret`.
+Ready means the command printed `ready=1`, `GET /health` returned `{"status":"ok"}`, `GET /` contained `Innlogging`, and `GET /start` returned 200. The sqlite file then contains `groups`, `players`, `trips`, `trip_players`, `rounds`, `golf_courses`, and `course_tees`. A health check alone is not ready: schema init runs on the first page request. The child environment sets `ORGANIZER_SECRET=verify-secret` and `FLASK_SECRET_KEY=verify-flask-secret`.
 
 The repo venv must already exist (`venv/bin/python`, dependencies from `requirements.txt`). The SQLite branch in `app.py` `_engine_options` is what lets this empty file boot. PostgreSQL pool and libpq options stay in place for a Postgres `DATABASE_URL`.
 
@@ -37,7 +37,7 @@ Run this before driving, and again whenever the page looks like the wrong app. E
 - That pid is the listener on `127.0.0.1:<port>`.
 - The process has the scratch `golf.db` open, and its environment does not contain a Postgres or Neon URL.
 - `GET /health` is `{"status":"ok"}`.
-- `GET /` contains `Lenken til gruppen` and `GET /start` returns 200.
+- `GET /` contains `Innlogging` and `GET /start` returns 200.
 - The sqlite file is inside this run's directory and has the seven application tables.
 
 Anything else is not worth driving. Do not switch to another URL to "make the check pass".
@@ -90,11 +90,11 @@ Stable handles are the visible labels and link text, not coordinates:
 | Public strokes | `/baner/mottatte-slag` | `Mottatte slag` | `Mottatte slag` |
 | Group strokes | `/g/<slug>/mottatte-slag` | `Mottatte slag` | `Mottatte slag` |
 
-`/` is the login page. The heading is `Innlogging`. The fields are `Gruppenavn` and `Passord`, and the button is `Fortsett`. The link section remains, with the heading `Lenken til gruppen` and the sentence `Lim inn lenken du fikk`. Home does not list groups. `GET /g/<slug>` without a session redirects to login and does not show the group. A group with no password still opens from its token link `/g/<token>`.
+`/` is the login page. The heading is `Innlogging`. The fields are `Gruppenavn` and `Passord`, and the button is `Fortsett`. Home does not list groups and has no link field. A logged-out `GET /g/<slug>` does not show the group. Login with `Gruppenavn` and `Passord` opens the group. A group with no password still opens from `/g/<token>`. `/start` does not show that token.
 
-Organizer work starts at `/start` with `Kode` `verify-secret`, unless an earlier cookie on `127.0.0.1` already signed that session in. The create form has `Gruppenavn` and an optional `Passord`. Home does not link to course registration. The group, the trip, and the round form do, through `Baner` to `/baner`.
+Organizer work starts at `/start` with `Kode` `verify-secret`, unless an earlier cookie on `127.0.0.1` already signed that session in. The create form includes `Gruppenavn` and `Passord`. `Passord` is required. Home does not link to course registration. The group, the trip, and the round form do, through `Baner` to `/baner`.
 
-Do not submit `Slett`, `Slett tur`, or `Fjern`. Cleanup removes the scratch directory; it does not delete rows through the app.
+Do not submit `Slett`, `Slett tur`, `Slett gruppe`, or `Fjern`. Cleanup removes the scratch directory; it does not delete rows through the app.
 
 The weather image on a trip is loaded from yr.no when the trip has a Yr-id. A missing image is not an application failure.
 

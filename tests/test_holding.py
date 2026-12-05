@@ -21,11 +21,12 @@ def test_server_error_page_renders():
     assert "Noe gikk galt" in body
 
 
-def test_home_asks_for_the_group_link_without_tables():
+def test_home_is_login_without_tables():
     response = app.test_client().get("/")
     assert response.status_code == 200
     body = response.get_data(as_text=True)
-    assert "Lenken til gruppen" in body
+    assert "Innlogging" in body
+    assert "Lenken til gruppen" not in body
     assert "Out of bounds" not in body
     assert "<title>Innlogging</title>" in body
     assert '<a class="brand" href="/">Fore</a>' in body
