@@ -709,6 +709,16 @@ def ensure_group_slug_column():
     db.session.commit()
 
 
+def ensure_group_password_column():
+    """Add groups.password_hash for databases created before the group password."""
+    bind = db.session.get_bind()
+    columns = {column["name"] for column in inspect(bind).get_columns("groups")}
+    if "password_hash" in columns:
+        return
+    db.session.execute(text("ALTER TABLE groups ADD COLUMN password_hash VARCHAR(512)"))
+    db.session.commit()
+
+
 def ensure_finale_bonus_column():
     """Add trip_players.finale_bonus for databases created before the finale lock."""
     bind = db.session.get_bind()
@@ -775,6 +785,7 @@ def _init_schema():
     """Create tables and apply lightweight column migrations."""
     db.create_all()
     ensure_course_tee_gender_column()
+    ensure_group_password_column()
     ensure_group_slug_column()
     ensure_finale_bonus_column()
     ensure_golf_course_hole_count_column()

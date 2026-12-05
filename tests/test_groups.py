@@ -183,6 +183,30 @@ def test_secure_cookie_follows_the_database_not_flask_env():
     assert _session_cookie_secure("sqlite:///golf.db") is False
 
 
+def test_missing_password_hash_column_is_added(tmp_path):
+    from sqlalchemy import inspect, text
+
+    client = _client(tmp_path)
+    client.get("/start")
+    with app.app_context():
+        bind = db.session.get_bind()
+        columns = {column["name"] for column in inspect(bind).get_columns("groups")}
+        tables = set(inspect(bind).get_table_names())
+    assert "password_hash" in columns
+    assert "login_attempts" in tables
+    with app.app_context():
+        db.session.execute(text("ALTER TABLE groups DROP COLUMN password_hash"))
+        db.session.commit()
+        app._schema_ready = False
+    assert client.get("/start").status_code == 200
+    with app.app_context():
+        columns = {
+            column["name"]
+            for column in inspect(db.session.get_bind()).get_columns("groups")
+        }
+    assert "password_hash" in columns
+
+
 def test_missing_finale_bonus_column_is_added(tmp_path):
     from sqlalchemy import inspect, text
 
