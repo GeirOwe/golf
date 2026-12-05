@@ -26,7 +26,7 @@ def test_home_asks_for_the_group_link_without_tables():
     body = response.get_data(as_text=True)
     assert "Lenken til gruppen" in body
     assert "Out of bounds" not in body
-    assert "<title>Lenken til gruppen</title>" in body
+    assert "<title>Innlogging</title>" in body
     assert '<a class="brand" href="/">Fore</a>' in body
     assert "Lisboa Høst" not in body
     if _DB_PATH.stat().st_size == 0:

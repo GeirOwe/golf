@@ -1,0 +1,223 @@
+import os
+import re
+import tempfile
+from pathlib import Path
+
+from sqlalchemy import create_engine
+
+os.environ["FLASK_ENV"] = "production"
+os.environ["FLASK_SKIP_DOTENV"] = "1"
+os.environ["ORGANIZER_SECRET"] = "verify-secret"
+os.environ["FLASK_SECRET_KEY"] = "verify-flask-secret"
+_DB_PATH = Path(tempfile.mkdtemp(prefix="golf-auth-")) / "golf.db"
+os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
+
+from app import app, db
+from group_session import enter_group
+
+
+def _use_database(path):
+    uri = "sqlite:///" + path.resolve().as_posix()
+    app.config["SQLALCHEMY_DATABASE_URI"] = uri
+    app.config["SECRET_KEY"] = "verify-flask-secret"
+    app._schema_ready = False
+    with app.app_context():
+        db.session.remove()
+        engines = db._app_engines[app]
+        current = engines.get(None)
+        if current is not None:
+            current.dispose()
+        engines[None] = create_engine(uri)
+
+
+def _client(tmp_path):
+    _use_database(tmp_path / "golf.db")
+    return app.test_client()
+
+
+def _token_path(body, slug):
+    paths = set(re.findall(r"/g/[A-Za-z0-9_-]+", body))
+    extra = paths - {slug}
+    assert len(extra) == 1
+    return extra.pop()
+
+
+def test_slug_without_a_session_stays_on_the_login_page(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/start/groups", data={"name": "Fjord", "password": "hemmelig"})
+    client.post("/start/groups", data={"name": "Algarve", "password": "annen"})
+    assert client.post(
+        "/inn", data={"group": "Fjord", "password": "hemmelig"}
+    ).status_code == 302
+    client.post("/g/fjord/players", data={"name": "Ada", "handicap": "12.4"})
+
+    fresh = app.test_client()
+    denied = fresh.get("/g/algarve")
+    assert denied.status_code == 302
+    assert denied.headers["Location"].startswith("/?gruppe=algarve")
+    denied_body = denied.get_data(as_text=True)
+    assert "Fjord" not in denied_body
+    assert "Ada" not in denied_body
+    login = fresh.get(denied.headers["Location"])
+    login_body = login.get_data(as_text=True)
+    assert login.status_code == 200
+    assert "<title>Innlogging</title>" in login_body
+    assert "Lenken til gruppen" in login_body
+    assert 'value="algarve"' in login_body
+    assert "Fjord" not in login_body
+    assert "Ada" not in login_body
+    assert "Algarve" not in login_body
+
+
+def test_right_password_opens_only_that_group(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/start/groups", data={"name": "Fjord", "password": "hemmelig"})
+    client.post("/start/groups", data={"name": "Algarve", "password": "annen"})
+    opened = client.post("/inn", data={"group": "Fjord", "password": "hemmelig"})
+    assert opened.status_code == 302
+    assert opened.headers["Location"] == "/g/fjord"
+    assert client.post(
+        "/g/fjord/players", data={"name": "Ada", "handicap": "12.4"}
+    ).status_code == 302
+    created = client.post(
+        "/g/fjord/trips",
+        data={"name": "Høsttur", "destination_name": "Larvik"},
+    )
+    assert created.status_code == 302
+    page = client.get("/g/fjord")
+    assert page.status_code == 200
+    assert "Ada" in page.get_data(as_text=True)
+    assert "Høsttur" in page.get_data(as_text=True)
+
+    other = client.get("/g/algarve")
+    assert other.status_code == 302
+    body = other.get_data(as_text=True)
+    assert "Ada" not in body
+    assert "Høsttur" not in body
+    assert "Fjord" not in body
+
+    switched = client.post("/inn", data={"group": "algarve", "password": "annen"})
+    assert switched.status_code == 302
+    assert switched.headers["Location"] == "/g/algarve"
+    assert client.get("/g/algarve").status_code == 200
+    closed = client.get("/g/fjord")
+    assert closed.status_code == 302
+    assert "Ada" not in closed.get_data(as_text=True)
+    assert "Høsttur" not in closed.get_data(as_text=True)
+
+
+def test_wrong_password_leaves_the_slug_closed(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/start/groups", data={"name": "Fjord", "password": "hemmelig"})
+    client.post("/start/groups", data={"name": "Algarve", "password": "annen"})
+    client.post("/start/groups", data={"name": "Uten"})
+    bad = client.post("/inn", data={"group": "fjord", "password": "feil"})
+    assert bad.status_code == 200
+    bad_body = bad.get_data(as_text=True)
+    assert "Feil gruppenavn eller passord." in bad_body
+    assert 'value="fjord"' in bad_body
+    assert "Algarve" not in bad_body
+    assert "Fjord" not in bad_body
+    assert client.get("/g/fjord").status_code == 302
+
+    unknown = client.post("/inn", data={"group": "finnes-ikke", "password": "feil"})
+    assert unknown.status_code == 200
+    unknown_body = unknown.get_data(as_text=True)
+    assert "Feil gruppenavn eller passord." in unknown_body
+    assert "Algarve" not in unknown_body
+    assert "Fjord" not in unknown_body
+    assert 'value="finnes-ikke"' in unknown_body
+
+    open_group = client.post("/inn", data={"group": "Uten", "password": "hemmelig"})
+    assert open_group.status_code == 200
+    assert "Feil gruppenavn eller passord." in open_group.get_data(as_text=True)
+    assert client.get("/g/uten").status_code == 302
+
+
+def test_token_opens_the_group_until_a_password_is_set(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    created = client.post("/start/groups", data={"name": "Fjord"})
+    assert created.status_code == 302
+    assert created.headers["Location"] == "/g/fjord"
+    assert client.get("/g/fjord").status_code == 302
+
+    start = client.get("/start").get_data(as_text=True)
+    token_path = _token_path(start, "/g/fjord")
+    opened = client.get(token_path)
+    assert opened.status_code == 200
+    assert "<title>Fjord</title>" in opened.get_data(as_text=True)
+    assert client.get("/g/fjord").status_code == 200
+
+    saved = client.post("/g/fjord/passord", data={"password": "hemmelig"})
+    assert saved.status_code == 302
+    assert saved.headers["Location"] == "/g/fjord"
+    later = client.get("/start").get_data(as_text=True)
+    assert "Passord satt" in later
+    assert token_path not in later
+    assert client.get("/g/fjord").status_code == 200
+
+    fresh = app.test_client()
+    denied = fresh.get(token_path)
+    assert denied.status_code == 302
+    assert "<title>Fjord</title>" not in denied.get_data(as_text=True)
+
+
+def test_short_password_does_not_save_the_group(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    rejected = client.post("/start/groups", data={"name": "Fjord", "password": "ab"})
+    assert rejected.status_code == 200
+    assert "Skriv et passord." in rejected.get_data(as_text=True)
+    assert client.get("/g/fjord").status_code == 404
+    assert "Fjord" not in client.get("/start").get_data(as_text=True)
+
+
+def test_old_alias_needs_a_session(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    created = client.post("/start/groups", data={"name": "Fjord"})
+    path = created.headers["Location"]
+    enter_group(client, path)
+    renamed = client.post(path + "/navn", data={"name": "Kyst"})
+    assert renamed.status_code == 302
+    assert renamed.headers["Location"] == "/g/kyst"
+
+    fresh = app.test_client()
+    denied = fresh.get(path)
+    assert denied.status_code == 302
+    assert denied.headers["Location"].startswith("/?gruppe=kyst")
+    denied_body = denied.get_data(as_text=True)
+    assert "<title>Kyst</title>" not in denied_body
+    assert "Kyst" not in denied_body
+
+
+def test_group_write_without_a_session_redirects(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/start/groups", data={"name": "Fjord"})
+    fresh = app.test_client()
+    posted = fresh.post("/g/fjord/players", data={"name": "Ada", "handicap": "12.4"})
+    assert posted.status_code == 302
+    assert "Ada" not in posted.get_data(as_text=True)
+    assert fresh.get("/g/fjord").status_code == 302
+
+
+def test_organizer_still_uses_the_secret(tmp_path):
+    client = _client(tmp_path)
+    opened = client.post("/start", data={"secret": "verify-secret"})
+    body = opened.get_data(as_text=True)
+    assert "Opprett gruppe" in body
+    assert "Passord" in body
+    created = client.post("/start/groups", data={"name": "Fjord"})
+    assert created.status_code == 302
+    assert created.headers["Location"] == "/g/fjord"
+    missed = app.test_client().post("/start", data={"secret": "wrong-secret"})
+    missed_body = missed.get_data(as_text=True)
+    assert missed.status_code == 200
+    assert "Feil kode." in missed_body
+    assert "Fjord" not in missed_body
+    assert "Opprett gruppe" not in missed_body

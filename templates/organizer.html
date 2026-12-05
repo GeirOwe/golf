@@ -17,6 +17,13 @@
       <p class="field__error">{{ error }}</p>
       {% endif %}
     </div>
+    <div class="field">
+      <label for="password">Passord</label>
+      <input class="input" id="password" name="password" type="password" maxlength="128" autocomplete="new-password">
+      {% if password_error and not password_group_id %}
+      <p class="field__error">{{ password_error }}</p>
+      {% endif %}
+    </div>
     <div class="form__actions">
       <button class="btn btn--primary" type="submit">Opprett gruppe</button>
     </div>
@@ -31,6 +38,21 @@
         </span>
         <span class="entity-row__chevron" aria-hidden="true">→</span>
       </a>
+      {% if group.password_hash %}
+      <p>Passord satt</p>
+      {% else %}
+      <p>/g/{{ group.token }}</p>
+      {% endif %}
+      <form class="form" method="post" action="{{ url_for('set_organizer_password', group_id=group.id) }}">
+        <div class="field">
+          <label for="password-{{ group.id }}">Passord</label>
+          <input class="input" id="password-{{ group.id }}" name="password" type="password" maxlength="128" autocomplete="new-password">
+          {% if password_group_id == group.id and password_error %}
+          <p class="field__error">{{ password_error }}</p>
+          {% endif %}
+        </div>
+        <button class="btn btn--primary" type="submit">Lagre</button>
+      </form>
     </li>
     {% endfor %}
   </ul>

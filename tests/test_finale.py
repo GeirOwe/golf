@@ -14,6 +14,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
 
 from app import app, db
 from database import CourseTee, GolfCourse, Player, Round, TripPlayer
+from group_session import enter_group
 from scoring import finale_table
 
 
@@ -39,7 +40,9 @@ def _client(tmp_path):
 def _open_group(client, name):
     opened = client.post("/start/groups", data={"name": name})
     assert opened.status_code == 302
-    return opened.headers["Location"]
+    path = opened.headers["Location"]
+    enter_group(client, path)
+    return path
 
 
 def _course():
@@ -91,6 +94,7 @@ def test_finale_bonus_locks_and_the_finale_round_stays_out_of_oom(tmp_path):
     client.post("/start", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     algarve = _open_group(client, "Algarve")
+    enter_group(client, lisboa)
     for name, handicap in (("Ada", "12.4"), ("Bo", "8"), ("Cia", "3"), ("Dag", "5")):
         assert client.post(
             lisboa + "/players",
@@ -239,6 +243,7 @@ def test_finale_bonus_locks_and_the_finale_round_stays_out_of_oom(tmp_path):
         dag = TripPlayer.query.filter_by(player_id=players["Dag"]).one()
         assert dag.finale_bonus == 0
 
+    enter_group(client, algarve)
     other = f"{algarve}/trips/{trip.rsplit('/', 1)[-1]}/finale"
     assert client.post(other, data={f"score_{players['Ada']}": "30"}).status_code == 404
 
