@@ -9,6 +9,7 @@
     <h1>Endre navn</h1>
   </div>
   <form class="form" method="post" action="{{ url_for('rename_group', token=group.slug) }}">
+    {% include "_csrf.html" %}
     <div class="field">
       <label for="name">Gruppenavn</label>
       <input class="input" id="name" name="name" value="{{ name }}" maxlength="120" autocomplete="off" required>

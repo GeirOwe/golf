@@ -14,6 +14,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
 
 from app import app, db
 from database import CourseTee, GolfCourse, Player, Round, RoundScore
+from group_session import enter_group
 from scoring import oom_table
 
 
@@ -39,7 +40,9 @@ def _client(tmp_path):
 def _open_group(client, name):
     opened = client.post("/start/groups", data={"name": name})
     assert opened.status_code == 302
-    return opened.headers["Location"]
+    path = opened.headers["Location"]
+    enter_group(client, path)
+    return path
 
 
 def _course(name):
@@ -102,6 +105,7 @@ def test_scores_feed_the_trip_table_and_ignore_other_rounds(tmp_path):
     client.post("/start", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     algarve = _open_group(client, "Algarve")
+    enter_group(client, lisboa)
     for name, handicap in (("Ada", "12.4"), ("Bo", "8"), ("Cia", "3")):
         assert client.post(
             lisboa + "/players",
@@ -151,8 +155,10 @@ def test_scores_feed_the_trip_table_and_ignore_other_rounds(tmp_path):
     assert "Cia" not in form_body
     assert "<title>Høst 2026</title>" in form_body
     other = f"{algarve}/trips/{trip.rsplit('/', 1)[-1]}/rounds/{first}/scores"
+    enter_group(client, algarve)
     assert client.get(other).status_code == 404
 
+    enter_group(client, lisboa)
     saved = client.post(
         f"{trip}/rounds/{first}/scores",
         data={f"score_{players['Ada']}": "36", f"score_{players['Bo']}": "30"},

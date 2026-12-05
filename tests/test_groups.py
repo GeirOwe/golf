@@ -12,6 +12,7 @@ _DB_PATH = Path(tempfile.mkdtemp(prefix="golf-shell-")) / "golf.db"
 os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
 
 from app import app, db
+from group_session import enter_group
 
 
 def _use_database(path):
@@ -45,7 +46,9 @@ def test_token_lookup_hides_the_other_group(tmp_path):
     assert first.headers["Location"] == "/g/fjord"
     assert second.headers["Location"] == "/g/algarve"
 
+    enter_group(client, first.headers["Location"])
     fjord = client.get(first.headers["Location"])
+    enter_group(client, second.headers["Location"])
     algarve = client.get(second.headers["Location"])
     fjord_body = fjord.get_data(as_text=True)
     algarve_body = algarve.get_data(as_text=True)
@@ -104,7 +107,7 @@ def test_home_asks_for_the_group_link(tmp_path):
     assert home.status_code == 200
     assert "Lenken til gruppen" in body
     assert "Out of bounds" not in body
-    assert "<title>Lenken til gruppen</title>" in body
+    assert "<title>Innlogging</title>" in body
     assert "Fjord" not in body
     assert "Lisboa Høst" not in body
 
@@ -114,6 +117,7 @@ def test_rename_keeps_the_link_and_the_other_group(tmp_path):
     client.post("/start", data={"secret": "verify-secret"})
     created = client.post("/start/groups", data={"name": "Fjord"})
     path = created.headers["Location"]
+    enter_group(client, path)
     algarve = client.post("/start/groups", data={"name": "Algarve"}).headers["Location"]
 
     form = client.get(path + "/navn")
@@ -142,6 +146,7 @@ def test_rename_keeps_the_link_and_the_other_group(tmp_path):
     start = client.get("/start").get_data(as_text=True)
     assert "Kyst" in start
     assert "Fjord" not in start
+    enter_group(client, algarve)
     assert "Kyst" not in client.get(algarve).get_data(as_text=True)
     assert client.get("/g/not-a-real-token/navn").status_code == 404
     with app.app_context():
@@ -171,6 +176,7 @@ def test_group_create_retries_when_the_slug_insert_collides(tmp_path, monkeypatc
     assert created.status_code == 302
     assert created.headers["Location"] == "/g/fjord"
     assert state["hits"] == 2
+    enter_group(client, "/g/fjord")
     assert "<title>Fjord</title>" in client.get("/g/fjord").get_data(as_text=True)
 
 
@@ -181,6 +187,30 @@ def test_secure_cookie_follows_the_database_not_flask_env():
     assert _session_cookie_secure("postgresql://db.example/golf") is True
     assert _session_cookie_secure("postgres://db.example/golf") is True
     assert _session_cookie_secure("sqlite:///golf.db") is False
+
+
+def test_missing_password_hash_column_is_added(tmp_path):
+    from sqlalchemy import inspect, text
+
+    client = _client(tmp_path)
+    client.get("/start")
+    with app.app_context():
+        bind = db.session.get_bind()
+        columns = {column["name"] for column in inspect(bind).get_columns("groups")}
+        tables = set(inspect(bind).get_table_names())
+    assert "password_hash" in columns
+    assert "login_attempts" in tables
+    with app.app_context():
+        db.session.execute(text("ALTER TABLE groups DROP COLUMN password_hash"))
+        db.session.commit()
+        app._schema_ready = False
+    assert client.get("/start").status_code == 200
+    with app.app_context():
+        columns = {
+            column["name"]
+            for column in inspect(db.session.get_bind()).get_columns("groups")
+        }
+    assert "password_hash" in columns
 
 
 def test_missing_finale_bonus_column_is_added(tmp_path):
@@ -215,7 +245,9 @@ def test_strokes_stay_inside_the_group(tmp_path):
     client.post("/start", data={"secret": "verify-secret"})
     path = client.post("/start/groups", data={"name": "Fjord"}).headers["Location"]
     other = client.post("/start/groups", data={"name": "Algarve"}).headers["Location"]
+    enter_group(client, path)
     client.post(path + "/players", data={"name": "Ada", "handicap": "12.4"})
+    enter_group(client, other)
     client.post(other + "/players", data={"name": "Bo", "handicap": "8"})
     with app.app_context():
         from database import CourseTee, GolfCourse
@@ -232,6 +264,7 @@ def test_strokes_stay_inside_the_group(tmp_path):
     assert "Ada" not in public
     assert "Bo" not in public
     assert "Åpne gruppen for å se spillerne." in public
+    enter_group(client, path)
     own = client.get(path + "/mottatte-slag" + query).get_data(as_text=True)
     assert "Ada" in own
     assert "13" in own

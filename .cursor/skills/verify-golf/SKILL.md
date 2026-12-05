@@ -44,7 +44,7 @@ Anything else is not worth driving. Do not switch to another URL to "make the ch
 
 ## Drive
 
-The harness is the Cursor browser (`cursor-ide-browser`). There is no login. Open a new tab on the doctor URL only.
+The harness is the Cursor browser (`cursor-ide-browser`). Home is the login page. Open a new tab on the doctor URL only.
 
 1. `verify-golf doctor` and `verify-golf url`.
 2. `browser_tabs` with `action` `list`.
@@ -71,7 +71,7 @@ Stable handles are the visible labels and link text, not coordinates:
 
 | Page | Path | Heading | Title |
 | --- | --- | --- | --- |
-| Home | `/` | `Lenken til gruppen` | `Lenken til gruppen` |
+| Home | `/` | `Innlogging` | `Innlogging` |
 | Organizer | `/start` | `Start` | `Start` |
 | Group | `/g/<slug>` | the group name | the group name |
 | New player | `/g/<slug>/players` | `Ny spiller` | the group name |
@@ -90,7 +90,9 @@ Stable handles are the visible labels and link text, not coordinates:
 | Public strokes | `/baner/mottatte-slag` | `Mottatte slag` | `Mottatte slag` |
 | Group strokes | `/g/<slug>/mottatte-slag` | `Mottatte slag` | `Mottatte slag` |
 
-`/` asks for the group link and does not list groups. Organizer work starts at `/start` with `Kode` `verify-secret`, unless an earlier cookie on `127.0.0.1` already signed that session in. Home does not link to course registration. The group, the trip, and the round form do, through `Baner` to `/baner`.
+`/` is the login page. The heading is `Innlogging`. The fields are `Gruppenavn` and `Passord`, and the button is `Fortsett`. The link section remains, with the heading `Lenken til gruppen` and the sentence `Lim inn lenken du fikk`. Home does not list groups. `GET /g/<slug>` without a session redirects to login and does not show the group. A group with no password still opens from its token link `/g/<token>`.
+
+Organizer work starts at `/start` with `Kode` `verify-secret`, unless an earlier cookie on `127.0.0.1` already signed that session in. The create form has `Gruppenavn` and an optional `Passord`. Home does not link to course registration. The group, the trip, and the round form do, through `Baner` to `/baner`.
 
 Do not submit `Slett`, `Slett tur`, or `Fjern`. Cleanup removes the scratch directory; it does not delete rows through the app.
 

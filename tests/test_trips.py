@@ -14,6 +14,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
 
 from app import app, db
 from database import CourseTee, GolfCourse, Player, Round, RoundScore, Trip, TripPlayer
+from group_session import enter_group
 
 
 def _use_database(path):
@@ -38,7 +39,9 @@ def _client(tmp_path):
 def _open_group(client, name):
     opened = client.post("/start/groups", data={"name": name})
     assert opened.status_code == 302
-    return opened.headers["Location"]
+    path = opened.headers["Location"]
+    enter_group(client, path)
+    return path
 
 
 def _players(names):
@@ -58,6 +61,7 @@ def test_new_trip_keeps_unchecked_players_and_earlier_rounds(tmp_path):
     client.post("/start", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     algarve = _open_group(client, "Algarve")
+    enter_group(client, lisboa)
     for name, handicap in (("Ada", "12.4"), ("Bo", "8"), ("Cia", "3")):
         saved = client.post(
             lisboa + "/players",
@@ -226,12 +230,14 @@ def test_new_trip_keeps_unchecked_players_and_earlier_rounds(tmp_path):
     assert group_body.index("Høst 2027") < group_body.index("Høst 2026")
     assert "Ingen turer ennå." not in group_body
     _chrome(group_body, "Lisboa")
+    enter_group(client, algarve)
     algarve_body = client.get(algarve).get_data(as_text=True)
     assert "Høst 2026" not in algarve_body
     assert "Høst 2027" not in algarve_body
     assert "Ingen turer ennå." in algarve_body
     assert client.get(f"{algarve}/trips/{host.rsplit('/', 1)[-1]}").status_code == 404
 
+    enter_group(client, lisboa)
     thrown = client.post(
         lisboa + "/trips",
         data={"name": "Slett meg", "destination_name": "Lisboa", "player_ids": [players["Ada"].id]},
@@ -405,6 +411,7 @@ def test_round_shows_received_strokes_for_its_tee(tmp_path):
     client.post("/start", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     other = _open_group(client, "Algarve")
+    enter_group(client, lisboa)
     for name, handicap in (("Ada", "18.2"), ("Bo", "8")):
         assert client.post(
             lisboa + "/players",
@@ -463,4 +470,6 @@ def test_round_shows_received_strokes_for_its_tee(tmp_path):
     assert "18.2" in body
     assert 'class="num">19' in body
     assert "Bo" not in body
-    assert client.get(f"{other}/trips/{trip.rsplit('/', 1)[-1]}/rounds/{round_id}/mottatte-slag").status_code == 404
+    enter_group(client, other)
+    strokes = f"{other}/trips/{trip.rsplit('/', 1)[-1]}/rounds/{round_id}/mottatte-slag"
+    assert client.get(strokes).status_code == 404

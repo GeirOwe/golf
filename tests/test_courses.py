@@ -12,6 +12,7 @@ _DB_PATH = Path(tempfile.mkdtemp(prefix="golf-courses-")) / "golf.db"
 os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
 
 from app import _par_summary, app, db
+from group_session import enter_group
 from course_lookup import SOURCES, _DATAGOLF_DIRECTORY, _SLOPE_DIRECTORY
 from database import CourseHole, CourseTee, GolfCourse
 
@@ -845,6 +846,7 @@ def test_course_home_returns_to_the_open_group_or_trip(tmp_path):
 
     client.post("/start", data={"secret": "verify-secret"})
     group = client.post("/start/groups", data={"name": "Fjord"}).headers["Location"]
+    enter_group(client, group)
     client.get(group)
     listed = client.get("/baner").get_data(as_text=True)
     assert f'<a class="brand" href="{group}">Baner</a>' in listed

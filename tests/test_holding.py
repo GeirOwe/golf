@@ -5,6 +5,7 @@ from pathlib import Path
 
 os.environ["FLASK_ENV"] = "production"
 os.environ["FLASK_SKIP_DOTENV"] = "1"
+os.environ["FLASK_SECRET_KEY"] = "verify-flask-secret"
 _DB_PATH = Path(tempfile.mkdtemp(prefix="golf-hold-")) / "golf.db"
 _DB_PATH.touch()
 os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
@@ -26,7 +27,7 @@ def test_home_asks_for_the_group_link_without_tables():
     body = response.get_data(as_text=True)
     assert "Lenken til gruppen" in body
     assert "Out of bounds" not in body
-    assert "<title>Lenken til gruppen</title>" in body
+    assert "<title>Innlogging</title>" in body
     assert '<a class="brand" href="/">Fore</a>' in body
     assert "Lisboa Høst" not in body
     if _DB_PATH.stat().st_size == 0:

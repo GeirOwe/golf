@@ -10,11 +10,19 @@
   </div>
   {% if organizer %}
   <form class="form" method="post" action="{{ url_for('create_group') }}">
+    {% include "_csrf.html" %}
     <div class="field">
       <label for="name">Gruppenavn</label>
       <input class="input" id="name" name="name" maxlength="120" autocomplete="off" required>
       {% if error %}
       <p class="field__error">{{ error }}</p>
+      {% endif %}
+    </div>
+    <div class="field">
+      <label for="password">Passord</label>
+      <input class="input" id="password" name="password" type="password" maxlength="128" autocomplete="new-password">
+      {% if password_error and not password_group_id %}
+      <p class="field__error">{{ password_error }}</p>
       {% endif %}
     </div>
     <div class="form__actions">
@@ -31,6 +39,22 @@
         </span>
         <span class="entity-row__chevron" aria-hidden="true">→</span>
       </a>
+      {% if group.password_hash %}
+      <p>Passord satt</p>
+      {% else %}
+      <p>/g/{{ group.token }}</p>
+      {% endif %}
+      <form class="form" method="post" action="{{ url_for('set_organizer_password', group_id=group.id) }}">
+        {% include "_csrf.html" %}
+        <div class="field">
+          <label for="password-{{ group.id }}">Passord</label>
+          <input class="input" id="password-{{ group.id }}" name="password" type="password" maxlength="128" autocomplete="new-password">
+          {% if password_group_id == group.id and password_error %}
+          <p class="field__error">{{ password_error }}</p>
+          {% endif %}
+        </div>
+        <button class="btn btn--primary" type="submit">Lagre</button>
+      </form>
     </li>
     {% endfor %}
   </ul>
@@ -39,6 +63,7 @@
   {% endif %}
   {% else %}
   <form class="form" method="post" action="{{ url_for('start') }}">
+    {% include "_csrf.html" %}
     <div class="field">
       <label for="secret">Kode</label>
       <input class="input" id="secret" name="secret" type="password" autocomplete="current-password" required>

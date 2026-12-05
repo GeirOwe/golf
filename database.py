@@ -33,6 +33,7 @@ class Group(db.Model):
     name = db.Column(db.String(120), nullable=False)
     slug = db.Column(db.String(64), unique=True, nullable=False)
     token = db.Column(db.String(64), unique=True, nullable=False, default=_new_group_token)
+    password_hash = db.Column(db.String(512))
     players = db.relationship(
         "Player",
         backref="group",
@@ -53,6 +54,15 @@ class GroupAlias(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     slug = db.Column(db.String(64), unique=True, nullable=False)
     group_id = db.Column(db.Integer, db.ForeignKey("groups.id"), nullable=False)
+
+
+class LoginAttempt(db.Model):
+    """Shared failure counter. Gunicorn runs more than one worker."""
+    __tablename__ = "login_attempts"
+
+    key = db.Column(db.String(128), primary_key=True)
+    attempts = db.Column(db.Integer, nullable=False)
+    window_start = db.Column(db.DateTime, nullable=False)
 
 
 class Player(db.Model):

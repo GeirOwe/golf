@@ -2,13 +2,16 @@ import hmac
 import os
 import re
 import unicodedata
-from datetime import date, datetime
-from urllib.parse import urlparse
+from datetime import date, datetime, timedelta, timezone
+from urllib.parse import quote, urlparse
 
 from dotenv import load_dotenv
 from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
-from sqlalchemy import inspect, text
+from flask_wtf.csrf import CSRFError, CSRFProtect
+from sqlalchemy import delete, inspect, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from werkzeug.exceptions import HTTPException
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import (
     CourseHole,
@@ -16,6 +19,7 @@ from database import (
     GolfCourse,
     Group,
     GroupAlias,
+    LoginAttempt,
     Player,
     Round,
     RoundScore,
@@ -26,6 +30,12 @@ from database import (
 from course_lookup import fetch_ratings, fetch_scorecard
 from models import HandicapError, course_handicap
 from scoring import finale_table, oom_table
+
+_DUMMY_PASSWORD_HASH = generate_password_hash("not-a-group-password")
+RATE_LIMIT_LOGIN = 5
+RATE_LIMIT_START = 5
+RATE_LIMIT_BANER = 100
+RATE_LIMIT_WINDOW = 600
 
 
 def ensure_course_tee_gender_column():
@@ -631,6 +641,10 @@ def create_app():
     secret_key = os.environ.get("FLASK_SECRET_KEY")
     if secret_key:
         app.config["SECRET_KEY"] = secret_key
+    app.config["RATE_LIMIT_LOGIN"] = RATE_LIMIT_LOGIN
+    app.config["RATE_LIMIT_START"] = RATE_LIMIT_START
+    app.config["RATE_LIMIT_BANER"] = RATE_LIMIT_BANER
+    app.config["RATE_LIMIT_WINDOW"] = RATE_LIMIT_WINDOW
     return app
 
 app = create_app()
@@ -709,6 +723,16 @@ def ensure_group_slug_column():
     db.session.commit()
 
 
+def ensure_group_password_column():
+    """Add groups.password_hash for databases created before the group password."""
+    bind = db.session.get_bind()
+    columns = {column["name"] for column in inspect(bind).get_columns("groups")}
+    if "password_hash" in columns:
+        return
+    db.session.execute(text("ALTER TABLE groups ADD COLUMN password_hash VARCHAR(512)"))
+    db.session.commit()
+
+
 def ensure_finale_bonus_column():
     """Add trip_players.finale_bonus for databases created before the finale lock."""
     bind = db.session.get_bind()
@@ -775,6 +799,7 @@ def _init_schema():
     """Create tables and apply lightweight column migrations."""
     db.create_all()
     ensure_course_tee_gender_column()
+    ensure_group_password_column()
     ensure_group_slug_column()
     ensure_finale_bonus_column()
     ensure_golf_course_hole_count_column()
@@ -785,7 +810,9 @@ def _init_schema():
 @app.before_request
 def ensure_schema():
     """Initialize schema on first request so worker boot is not blocked by the DB."""
-    if getattr(app, "_schema_ready", False) or request.path in {"/health", "/"}:
+    if getattr(app, "_schema_ready", False):
+        return
+    if request.path == "/health" or (request.path == "/" and request.method == "GET"):
         return
     try:
         _init_schema()
@@ -793,6 +820,15 @@ def ensure_schema():
     except SQLAlchemyError:
         db.session.rollback()
         app.logger.exception("Schema init failed")
+
+
+@app.before_request
+def require_group_session():
+    """Close /g/<slug> unless this browser already entered that one group."""
+    segment = _group_segment()
+    if segment is None:
+        return None
+    return _admit_group(_find_group(segment), segment)
 
 
 @app.route("/health")
@@ -819,6 +855,17 @@ def _group_link(raw):
     return path
 
 
+def _gate_page(group_text, login_error=None, link="", error=None, next_path=""):
+    return render_template(
+        "gate.html",
+        group_text=group_text,
+        login_error=login_error,
+        link=link,
+        error=error,
+        next_path=_local_next(next_path),
+    )
+
+
 @app.route("/", methods=["GET", "POST"])
 def home():
     error = None
@@ -830,7 +877,156 @@ def home():
             error = "Lim inn lenken til gruppen."
         else:
             return redirect(target)
-    return render_template("gate.html", error=error, link=link)
+    return _gate_page(
+        request.args.get("gruppe") or "",
+        link=link,
+        error=error,
+        next_path=request.args.get("next") or "",
+    )
+
+
+def _local_next(raw):
+    text = (raw or "").strip()
+    if not text.startswith("/g/") or text.startswith("//") or "\\" in text or "://" in text:
+        return ""
+    if ".." in text.split("/"):
+        return ""
+    return text
+
+
+def _next_for(raw, slug):
+    text = _local_next(raw)
+    prefix = "/g/" + slug
+    if text == prefix or text.startswith(prefix + "/"):
+        return text
+    return ""
+
+
+def _group_for_login(text):
+    typed = (text or "").strip()
+    if not typed:
+        return None
+    found = Group.query.filter_by(slug=typed).one_or_none()
+    if found is not None:
+        return found
+    folded = _slugify(typed)
+    if folded != typed:
+        found = Group.query.filter_by(slug=folded).one_or_none()
+        if found is not None:
+            return found
+    matches = Group.query.filter_by(name=typed).all()
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def _password_hash(raw, required):
+    password = "" if raw is None else raw
+    if password == "":
+        if required:
+            return None, "Skriv et passord."
+        return None, None
+    if len(password) < 4 or len(password) > 128:
+        return None, "Skriv et passord."
+    return generate_password_hash(password), None
+
+
+def _now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _remote_addr():
+    return request.remote_addr or "unknown"
+
+
+def _rate_key(kind):
+    return kind + ":" + _remote_addr()
+
+
+def _rate_window():
+    return timedelta(seconds=app.config["RATE_LIMIT_WINDOW"])
+
+
+def _attempt_at_limit(key, limit):
+    row = db.session.get(LoginAttempt, key)
+    if row is None:
+        return False
+    if _now() - row.window_start >= _rate_window():
+        return False
+    return row.attempts >= limit
+
+
+def _bump_attempts(key):
+    """Increment the shared counter. Insert the row when it is missing."""
+    now = _now()
+    cutoff = now - _rate_window()
+    result = db.session.execute(
+        update(LoginAttempt)
+        .where(LoginAttempt.key == key)
+        .where(LoginAttempt.window_start >= cutoff)
+        .values(attempts=LoginAttempt.attempts + 1)
+    )
+    if result.rowcount:
+        db.session.commit()
+        return db.session.get(LoginAttempt, key).attempts
+    result = db.session.execute(
+        update(LoginAttempt)
+        .where(LoginAttempt.key == key)
+        .values(attempts=1, window_start=now)
+    )
+    if result.rowcount:
+        db.session.commit()
+        return 1
+    try:
+        db.session.add(LoginAttempt(key=key, attempts=1, window_start=now))
+        db.session.commit()
+        return 1
+    except IntegrityError:
+        db.session.rollback()
+        db.session.execute(
+            update(LoginAttempt)
+            .where(LoginAttempt.key == key)
+            .values(attempts=LoginAttempt.attempts + 1)
+        )
+        db.session.commit()
+        row = db.session.get(LoginAttempt, key)
+        if row is None:
+            return 1
+        return row.attempts
+
+
+def _clear_attempts(key):
+    db.session.execute(delete(LoginAttempt).where(LoginAttempt.key == key))
+    db.session.commit()
+
+
+def _too_many():
+    return render_template(
+        "notice.html",
+        message="For mange forsøk. Vent og prøv igjen.",
+    ), 429
+
+
+@app.route("/inn", methods=["POST"])
+def inn():
+    if _attempt_at_limit(_rate_key("login"), app.config["RATE_LIMIT_LOGIN"]):
+        return _too_many()
+    typed = request.form.get("group")
+    if typed is None:
+        typed = ""
+    password = request.form.get("password") or ""
+    nxt = request.form.get("next") or ""
+    group = _group_for_login(typed)
+    if group is None or group.password_hash is None:
+        check_password_hash(_DUMMY_PASSWORD_HASH, password)
+        _bump_attempts(_rate_key("login"))
+        return _gate_page(typed, "Feil gruppenavn eller passord.", next_path=nxt)
+    if not check_password_hash(group.password_hash, password):
+        _bump_attempts(_rate_key("login"))
+        return _gate_page(typed, "Feil gruppenavn eller passord.", next_path=nxt)
+    _clear_attempts(_rate_key("login"))
+    session["group_id"] = group.id
+    return redirect(_next_for(nxt, group.slug) or "/g/" + group.slug)
 
 
 def _organizer_open():
@@ -846,14 +1042,24 @@ def _secret_matches(posted):
 
 @app.route("/start", methods=["GET", "POST"])
 def start():
+    if request.method == "POST" and _attempt_at_limit(
+        _rate_key("start"), app.config["RATE_LIMIT_START"]
+    ):
+        return _too_many()
     if request.method == "POST" and not _secret_matches(request.form.get("secret") or ""):
+        _bump_attempts(_rate_key("start"))
         return render_template("organizer.html", organizer=False, rejected=True)
     if request.method == "POST":
+        _clear_attempts(_rate_key("start"))
         session["organizer"] = True
     if not _organizer_open():
         return render_template("organizer.html", organizer=False, rejected=False)
     groups = Group.query.order_by(Group.id.asc()).all()
     return render_template("organizer.html", organizer=True, groups=groups)
+
+
+def _organizer_groups():
+    return Group.query.order_by(Group.id.asc()).all()
 
 
 @app.route("/start/groups", methods=["POST"])
@@ -862,24 +1068,46 @@ def create_group():
         return render_template("organizer.html", organizer=False, rejected=False)
     name = (request.form.get("name") or "").strip()
     error = _group_name_error(name)
-    if error:
-        groups = Group.query.order_by(Group.id.asc()).all()
+    password_hash, password_error = _password_hash(request.form.get("password") or "", False)
+    if error or password_error:
         return render_template(
             "organizer.html",
             organizer=True,
-            groups=groups,
+            groups=_organizer_groups(),
             error=error,
+            password_error=password_error,
         )
     saved = {}
 
     def prepare():
-        group = Group(name=name, slug=_unique_slug(name))
+        group = Group(name=name, slug=_unique_slug(name), password_hash=password_hash)
         db.session.add(group)
         saved["group"] = group
 
     if not _commit_slug_attempt(prepare):
         abort(500)
     return redirect(url_for("show_group", token=saved["group"].slug))
+
+
+@app.route("/start/groups/<int:group_id>/passord", methods=["POST"])
+def set_organizer_password(group_id):
+    if not _organizer_open():
+        return render_template("organizer.html", organizer=False, rejected=False)
+    group = Group.query.filter_by(id=group_id).one_or_none()
+    if group is None:
+        abort(404)
+    password_hash, password_error = _password_hash(request.form.get("password") or "", True)
+    if password_error:
+        return render_template(
+            "organizer.html",
+            organizer=True,
+            groups=_organizer_groups(),
+            password_error=password_error,
+            password_group_id=group.id,
+        )
+    group.password_hash = password_hash
+    db.session.commit()
+    return redirect(url_for("start"))
 
 
 @app.route("/g/<token>/navn", methods=["GET", "POST"])
@@ -906,7 +1134,16 @@ def rename_group(token):
     return render_template("group_name.html", group=group, error=error, name=name)
 
 
-def _group_or_404(token):
+def _group_segment():
+    if not request.path.startswith("/g/"):
+        return None
+    segment = request.path[3:].split("/", 1)[0]
+    if not segment or segment in {".", ".."}:
+        return None
+    return segment
+
+
+def _find_group(token):
     group = Group.query.filter_by(slug=token).one_or_none()
     if group is None:
         alias = GroupAlias.query.filter_by(slug=token).one_or_none()
@@ -914,8 +1151,50 @@ def _group_or_404(token):
             group = Group.query.filter_by(id=alias.group_id).one_or_none()
     if group is None:
         group = Group.query.filter_by(token=token).one_or_none()
+    return group
+
+
+def _login_redirect(group):
+    location = "/?gruppe=" + quote(group.slug, safe="")
+    nxt = _next_for(request.path, group.slug)
+    if nxt:
+        location += "&next=" + quote(nxt, safe="/")
+    return redirect(location)
+
+
+class _LoginRequired(HTTPException):
+    code = 302
+
+    def __init__(self, response):
+        super().__init__()
+        self.response = response
+
+    def get_response(self, environ=None, scope=None):
+        return self.response
+
+
+def _admit_group(group, segment):
+    """Allow this group, or send the browser to the login page.
+
+    A second call in the same request sees the session and does nothing.
+    """
+    if group is None:
+        return None
+    if session.get("group_id") == group.id:
+        return None
+    if segment == group.token and group.password_hash is None:
+        session["group_id"] = group.id
+        return None
+    return _login_redirect(group)
+
+
+def _group_or_404(token):
+    group = _find_group(token)
     if group is None:
         abort(404)
+    denied = _admit_group(group, token)
+    if denied is not None:
+        raise _LoginRequired(denied)
     _remember_work(group)
     return group
 
@@ -959,6 +1238,17 @@ def show_group(token):
     if token != group.slug and token != group.token:
         return redirect(url_for("show_group", token=group.slug))
     return render_template("group.html", group=group)
+
+
+@app.route("/g/<token>/passord", methods=["POST"])
+def set_group_password(token):
+    group = _group_or_404(token)
+    password_hash, password_error = _password_hash(request.form.get("password") or "", True)
+    if password_error:
+        return render_template("group.html", group=group, password_error=password_error)
+    group.password_hash = password_hash
+    db.session.commit()
+    return redirect(url_for("show_group", token=group.slug))
 
 
 @app.route("/g/<token>/players", methods=["GET", "POST"])
@@ -1888,6 +2178,19 @@ def view_golf_course(course_id):
     )
 
 
+@app.before_request
+def limit_course_posts():
+    if request.method != "POST" or not request.path.startswith("/baner"):
+        return None
+    count = _bump_attempts(_rate_key("baner"))
+    if count > app.config["RATE_LIMIT_BANER"]:
+        return _too_many()
+    return None
+
+
+csrf = CSRFProtect(app)
+
+
 @app.errorhandler(404)
 def page_not_found(e):
     """Handle 404 errors."""
@@ -1897,6 +2200,14 @@ def page_not_found(e):
 def server_error(e):
     """Handle 500 errors."""
     return render_template('500.html'), 500
+
+
+@app.errorhandler(CSRFError)
+def expired_form(_error):
+    return render_template(
+        "notice.html",
+        message="Skjemaet er utløpt. Last siden på nytt.",
+    ), 400
 
 if __name__ == "__main__":
     app.run(debug=True)

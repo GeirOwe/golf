@@ -56,5 +56,18 @@
     <p class="empty">Ingen turer ennå.</p>
     {% endif %}
   </div>
+  <div class="band">
+    <form class="form" method="post" action="{{ url_for('set_group_password', token=group.slug) }}">
+      {% include "_csrf.html" %}
+      <div class="field">
+        <label for="password">Passord</label>
+        <input class="input" id="password" name="password" type="password" maxlength="128" autocomplete="new-password">
+        {% if password_error %}
+        <p class="field__error">{{ password_error }}</p>
+        {% endif %}
+      </div>
+      <button class="btn btn--primary" type="submit">Lagre</button>
+    </form>
+  </div>
 </section>
 {% endblock %}

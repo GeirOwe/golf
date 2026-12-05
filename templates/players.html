@@ -9,6 +9,7 @@
     <h1>Ny spiller</h1>
   </div>
   <form class="form" method="post" action="{{ url_for('new_player', token=group.slug) }}">
+    {% include "_csrf.html" %}
     <div class="field">
       <label for="name">Navn</label>
       <input class="input" id="name" name="name" value="{{ name }}" maxlength="80" autocomplete="off">

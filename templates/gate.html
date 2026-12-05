@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Lenken til gruppen</title>
+  <title>Innlogging</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
@@ -18,9 +18,32 @@
     </header>
     <main class="site-main">
       <section class="hero">
-        <h1 class="hero__title">Lenken til gruppen</h1>
-        <p class="hero__lede">Lim inn lenken du fikk.</p>
+        <h1 class="hero__title">Innlogging</h1>
+        <p class="hero__lede">Skriv gruppenavn og passord.</p>
+        <form class="form" method="post" action="{{ url_for('inn') }}">
+          {% include "_csrf.html" %}
+          {% if next_path %}
+          <input type="hidden" name="next" value="{{ next_path }}">
+          {% endif %}
+          <div class="field">
+            <label for="group">Gruppenavn</label>
+            <input class="input" id="group" name="group" value="{{ group_text }}" autocomplete="username">
+            {% if login_error %}
+            <p class="field__error">{{ login_error }}</p>
+            {% endif %}
+          </div>
+          <div class="field">
+            <label for="password">Passord</label>
+            <input class="input" id="password" name="password" type="password" autocomplete="current-password">
+          </div>
+          <button class="btn btn--primary" type="submit">Fortsett</button>
+        </form>
+      </section>
+      <section class="band">
+        <h2>Lenken til gruppen</h2>
+        <p>Lim inn lenken du fikk.</p>
         <form class="form" method="post" action="{{ url_for('home') }}">
+          {% include "_csrf.html" %}
           <div class="field">
             <label for="link">Lenken til gruppen</label>
             <input class="input" id="link" name="link" value="{{ link }}" autocomplete="off" placeholder="/g/…">

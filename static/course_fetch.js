@@ -274,9 +274,12 @@
     scoreButton.disabled = true;
     ratingButton.disabled = true;
     setStatus(kind === "scorecard" ? "Henter scorekort …" : "Henter CR/Slope …", false);
+    var tokenMeta = document.querySelector('meta[name="csrf-token"]');
+    var headers = {"Content-Type": "application/json", "Accept": "application/json"};
+    if (tokenMeta) headers["X-CSRFToken"] = tokenMeta.getAttribute("content");
     fetch(form.getAttribute("data-fetch-url"), {
       method: "POST",
-      headers: {"Content-Type": "application/json", "Accept": "application/json"},
+      headers: headers,
       body: JSON.stringify({kind: kind, name: name, facility: facility})
     }).then(function (response) {
       return response.json();

@@ -15,6 +15,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
 
 from app import app, db
 from database import Group, Player
+from group_session import enter_group
 from models import HandicapError
 
 
@@ -40,7 +41,9 @@ def _client(tmp_path):
 def _open_group(client, name):
     opened = client.post("/start/groups", data={"name": name})
     assert opened.status_code == 302
-    return opened.headers["Location"]
+    path = opened.headers["Location"]
+    enter_group(client, path)
+    return path
 
 
 def test_rejects_impossible_handicaps_and_long_names(tmp_path):
@@ -138,6 +141,7 @@ def test_player_pages_stay_on_the_group(tmp_path):
     client.post("/start", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     algarve = _open_group(client, "Algarve")
+    enter_group(client, lisboa)
 
     empty = client.get(lisboa)
     empty_body = empty.get_data(as_text=True)
@@ -161,8 +165,10 @@ def test_player_pages_stay_on_the_group(tmp_path):
     assert "Ada" in created_body
     assert "12.4" in created_body
     _chrome(created_body, "Lisboa")
+    enter_group(client, algarve)
     assert "Ada" not in client.get(algarve).get_data(as_text=True)
 
+    enter_group(client, lisboa)
     rejected = client.post(
         lisboa + "/players",
         data={"name": "Nia", "handicap": "54.1"},
@@ -222,6 +228,7 @@ def test_player_pages_stay_on_the_group(tmp_path):
     assert "Cato" in removed_body
 
     ada_id = ada_path.rsplit("/", 1)[-1]
+    enter_group(client, algarve)
     assert client.get(f"{algarve}/players/{ada_id}").status_code == 404
     assert client.post(
         f"{algarve}/players/{ada_id}",
@@ -237,6 +244,6 @@ def test_player_pages_stay_on_the_group(tmp_path):
     home_body = home.get_data(as_text=True)
     assert "Lenken til gruppen" in home_body
     assert "Out of bounds" not in home_body
-    assert "<title>Lenken til gruppen</title>" in home_body
+    assert "<title>Innlogging</title>" in home_body
     assert "Ada" not in home_body
     assert "Lisboa" not in home_body
