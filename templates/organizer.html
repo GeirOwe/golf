@@ -10,6 +10,7 @@
   </div>
   {% if organizer %}
   <form class="form" method="post" action="{{ url_for('create_group') }}">
+    {% include "_csrf.html" %}
     <div class="field">
       <label for="name">Gruppenavn</label>
       <input class="input" id="name" name="name" maxlength="120" autocomplete="off" required>
@@ -44,6 +45,7 @@
       <p>/g/{{ group.token }}</p>
       {% endif %}
       <form class="form" method="post" action="{{ url_for('set_organizer_password', group_id=group.id) }}">
+        {% include "_csrf.html" %}
         <div class="field">
           <label for="password-{{ group.id }}">Passord</label>
           <input class="input" id="password-{{ group.id }}" name="password" type="password" maxlength="128" autocomplete="new-password">
@@ -61,6 +63,7 @@
   {% endif %}
   {% else %}
   <form class="form" method="post" action="{{ url_for('start') }}">
+    {% include "_csrf.html" %}
     <div class="field">
       <label for="secret">Kode</label>
       <input class="input" id="secret" name="secret" type="password" autocomplete="current-password" required>

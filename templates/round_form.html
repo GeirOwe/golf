@@ -13,6 +13,7 @@
   </div>
   {% if courses %}
   <form class="form" method="post">
+    {% include "_csrf.html" %}
     <div class="field">
       <label for="course_id">Bane</label>
       <select class="input" id="course_id" name="course_id">

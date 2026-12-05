@@ -16,6 +16,7 @@
   </div>
   {% if golf_round %}
   <form class="form" method="post" action="{{ url_for('show_finale', token=group.slug, trip_id=trip.id) }}">
+    {% include "_csrf.html" %}
     {% for row in rows %}
     <div class="field">
       <label for="score-{{ row.player.id }}">{{ row.player.name }}</label>

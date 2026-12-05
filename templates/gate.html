@@ -21,6 +21,7 @@
         <h1 class="hero__title">Innlogging</h1>
         <p class="hero__lede">Skriv gruppenavn og passord.</p>
         <form class="form" method="post" action="{{ url_for('inn') }}">
+          {% include "_csrf.html" %}
           {% if next_path %}
           <input type="hidden" name="next" value="{{ next_path }}">
           {% endif %}
@@ -42,6 +43,7 @@
         <h2>Lenken til gruppen</h2>
         <p>Lim inn lenken du fikk.</p>
         <form class="form" method="post" action="{{ url_for('home') }}">
+          {% include "_csrf.html" %}
           <div class="field">
             <label for="link">Lenken til gruppen</label>
             <input class="input" id="link" name="link" value="{{ link }}" autocomplete="off" placeholder="/g/…">

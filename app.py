@@ -2,12 +2,13 @@ import hmac
 import os
 import re
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote, urlparse
 
 from dotenv import load_dotenv
 from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
-from sqlalchemy import inspect, text
+from flask_wtf.csrf import CSRFError, CSRFProtect
+from sqlalchemy import delete, inspect, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -18,6 +19,7 @@ from database import (
     GolfCourse,
     Group,
     GroupAlias,
+    LoginAttempt,
     Player,
     Round,
     RoundScore,
@@ -30,6 +32,10 @@ from models import HandicapError, course_handicap
 from scoring import finale_table, oom_table
 
 _DUMMY_PASSWORD_HASH = generate_password_hash("not-a-group-password")
+RATE_LIMIT_LOGIN = 5
+RATE_LIMIT_START = 5
+RATE_LIMIT_BANER = 100
+RATE_LIMIT_WINDOW = 600
 
 
 def ensure_course_tee_gender_column():
@@ -635,6 +641,10 @@ def create_app():
     secret_key = os.environ.get("FLASK_SECRET_KEY")
     if secret_key:
         app.config["SECRET_KEY"] = secret_key
+    app.config["RATE_LIMIT_LOGIN"] = RATE_LIMIT_LOGIN
+    app.config["RATE_LIMIT_START"] = RATE_LIMIT_START
+    app.config["RATE_LIMIT_BANER"] = RATE_LIMIT_BANER
+    app.config["RATE_LIMIT_WINDOW"] = RATE_LIMIT_WINDOW
     return app
 
 app = create_app()
@@ -921,8 +931,86 @@ def _password_hash(raw, required):
     return generate_password_hash(password), None
 
 
+def _now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _remote_addr():
+    return request.remote_addr or "unknown"
+
+
+def _rate_key(kind):
+    return kind + ":" + _remote_addr()
+
+
+def _rate_window():
+    return timedelta(seconds=app.config["RATE_LIMIT_WINDOW"])
+
+
+def _attempt_at_limit(key, limit):
+    row = db.session.get(LoginAttempt, key)
+    if row is None:
+        return False
+    if _now() - row.window_start >= _rate_window():
+        return False
+    return row.attempts >= limit
+
+
+def _bump_attempts(key):
+    """Increment the shared counter. Insert the row when it is missing."""
+    now = _now()
+    cutoff = now - _rate_window()
+    result = db.session.execute(
+        update(LoginAttempt)
+        .where(LoginAttempt.key == key)
+        .where(LoginAttempt.window_start >= cutoff)
+        .values(attempts=LoginAttempt.attempts + 1)
+    )
+    if result.rowcount:
+        db.session.commit()
+        return db.session.get(LoginAttempt, key).attempts
+    result = db.session.execute(
+        update(LoginAttempt)
+        .where(LoginAttempt.key == key)
+        .values(attempts=1, window_start=now)
+    )
+    if result.rowcount:
+        db.session.commit()
+        return 1
+    try:
+        db.session.add(LoginAttempt(key=key, attempts=1, window_start=now))
+        db.session.commit()
+        return 1
+    except IntegrityError:
+        db.session.rollback()
+        db.session.execute(
+            update(LoginAttempt)
+            .where(LoginAttempt.key == key)
+            .values(attempts=LoginAttempt.attempts + 1)
+        )
+        db.session.commit()
+        row = db.session.get(LoginAttempt, key)
+        if row is None:
+            return 1
+        return row.attempts
+
+
+def _clear_attempts(key):
+    db.session.execute(delete(LoginAttempt).where(LoginAttempt.key == key))
+    db.session.commit()
+
+
+def _too_many():
+    return render_template(
+        "notice.html",
+        message="For mange forsøk. Vent og prøv igjen.",
+    ), 429
+
+
 @app.route("/inn", methods=["POST"])
 def inn():
+    if _attempt_at_limit(_rate_key("login"), app.config["RATE_LIMIT_LOGIN"]):
+        return _too_many()
     typed = request.form.get("group")
     if typed is None:
         typed = ""
@@ -931,9 +1019,12 @@ def inn():
     group = _group_for_login(typed)
     if group is None or group.password_hash is None:
         check_password_hash(_DUMMY_PASSWORD_HASH, password)
+        _bump_attempts(_rate_key("login"))
         return _gate_page(typed, "Feil gruppenavn eller passord.", next_path=nxt)
     if not check_password_hash(group.password_hash, password):
+        _bump_attempts(_rate_key("login"))
         return _gate_page(typed, "Feil gruppenavn eller passord.", next_path=nxt)
+    _clear_attempts(_rate_key("login"))
     session["group_id"] = group.id
     return redirect(_next_for(nxt, group.slug) or "/g/" + group.slug)
 
@@ -951,9 +1042,15 @@ def _secret_matches(posted):
 
 @app.route("/start", methods=["GET", "POST"])
 def start():
+    if request.method == "POST" and _attempt_at_limit(
+        _rate_key("start"), app.config["RATE_LIMIT_START"]
+    ):
+        return _too_many()
     if request.method == "POST" and not _secret_matches(request.form.get("secret") or ""):
+        _bump_attempts(_rate_key("start"))
         return render_template("organizer.html", organizer=False, rejected=True)
     if request.method == "POST":
+        _clear_attempts(_rate_key("start"))
         session["organizer"] = True
     if not _organizer_open():
         return render_template("organizer.html", organizer=False, rejected=False)
@@ -2081,6 +2178,19 @@ def view_golf_course(course_id):
     )
 
 
+@app.before_request
+def limit_course_posts():
+    if request.method != "POST" or not request.path.startswith("/baner"):
+        return None
+    count = _bump_attempts(_rate_key("baner"))
+    if count > app.config["RATE_LIMIT_BANER"]:
+        return _too_many()
+    return None
+
+
+csrf = CSRFProtect(app)
+
+
 @app.errorhandler(404)
 def page_not_found(e):
     """Handle 404 errors."""
@@ -2090,6 +2200,14 @@ def page_not_found(e):
 def server_error(e):
     """Handle 500 errors."""
     return render_template('500.html'), 500
+
+
+@app.errorhandler(CSRFError)
+def expired_form(_error):
+    return render_template(
+        "notice.html",
+        message="Skjemaet er utløpt. Last siden på nytt.",
+    ), 400
 
 if __name__ == "__main__":
     app.run(debug=True)

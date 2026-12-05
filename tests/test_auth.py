@@ -200,10 +200,86 @@ def test_group_write_without_a_session_redirects(tmp_path):
     client.post("/start", data={"secret": "verify-secret"})
     client.post("/start/groups", data={"name": "Fjord"})
     fresh = app.test_client()
-    posted = fresh.post("/g/fjord/players", data={"name": "Ada", "handicap": "12.4"})
+    posted = fresh.post(
+        "/g/fjord/players",
+        data={"name": "Ada", "handicap": "12.4"},
+        csrf=False,
+    )
     assert posted.status_code == 302
     assert "Ada" not in posted.get_data(as_text=True)
     assert fresh.get("/g/fjord").status_code == 302
+
+
+def test_post_without_csrf_is_rejected(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/start/groups", data={"name": "Fjord"})
+    enter_group(client, "/g/fjord")
+    posted = client.post(
+        "/g/fjord/players",
+        data={"name": "Ada", "handicap": "12.4"},
+        csrf=False,
+    )
+    assert posted.status_code == 400
+    body = posted.get_data(as_text=True)
+    assert "Skjemaet er utløpt. Last siden på nytt." in body
+    assert "Ada" not in body
+    assert "Fjord" not in body
+
+
+def test_repeated_login_and_start_tries_are_rejected(tmp_path, monkeypatch):
+    monkeypatch.setitem(app.config, "RATE_LIMIT_LOGIN", 5)
+    monkeypatch.setitem(app.config, "RATE_LIMIT_START", 5)
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/start/groups", data={"name": "Fjord", "password": "hemmelig"})
+    for _ in range(5):
+        bad = client.post("/inn", data={"group": "fjord", "password": "feil"})
+        assert bad.status_code == 200
+    blocked = client.post("/inn", data={"group": "fjord", "password": "feil"})
+    assert blocked.status_code == 429
+    blocked_body = blocked.get_data(as_text=True)
+    assert "For mange forsøk. Vent og prøv igjen." in blocked_body
+    assert "Fjord" not in blocked_body
+    correct = client.post("/inn", data={"group": "fjord", "password": "hemmelig"})
+    assert correct.status_code == 429
+    assert client.get("/g/fjord").status_code != 200
+
+    other = app.test_client()
+    for _ in range(5):
+        missed = other.post("/start", data={"secret": "feil"})
+        assert missed.status_code == 200
+        assert "Fjord" not in missed.get_data(as_text=True)
+    sixth = other.post("/start", data={"secret": "feil"})
+    assert sixth.status_code == 429
+    sixth_body = sixth.get_data(as_text=True)
+    assert "For mange forsøk. Vent og prøv igjen." in sixth_body
+    assert "Fjord" not in sixth_body
+    still = other.post("/start", data={"secret": "verify-secret"})
+    assert still.status_code == 429
+    assert "Fjord" not in still.get_data(as_text=True)
+
+
+def test_course_posts_stop_after_the_limit(tmp_path, monkeypatch):
+    monkeypatch.setitem(app.config, "RATE_LIMIT_BANER", 2)
+    client = _client(tmp_path)
+    assert client.get("/baner").status_code == 200
+    with app.app_context():
+        from database import GolfCourse
+
+        db.session.add(GolfCourse(name="Verify Hills", facility="Lisboa"))
+        db.session.commit()
+    first = client.post("/baner/ny", data={"name": "", "facility": ""})
+    second = client.post("/baner/ny", data={"name": "", "facility": ""})
+    assert first.status_code != 429
+    assert second.status_code != 429
+    third = client.post("/baner/ny", data={"name": "", "facility": ""})
+    assert third.status_code == 429
+    body = third.get_data(as_text=True)
+    assert "For mange forsøk. Vent og prøv igjen." in body
+    assert "Verify Hills" not in body
+    fresh = app.test_client()
+    assert fresh.get("/baner").status_code == 200
 
 
 def test_organizer_still_uses_the_secret(tmp_path):

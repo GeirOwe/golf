@@ -6,7 +6,7 @@ Kjører på [Render](https://golf-app-w497.onrender.com).
 
 ## Funksjoner
 
-- Grupper. Kortadresse `/g/<slug>` følger gruppenavnet, for eksempel `/g/lisboa-host`. Den gamle hemmelige token-adressen virker fortsatt. Etter omdøping peker den gamle kortadressen videre til den nye.
+- Grupper. Kortadressen `/g/<slug>` følger gruppenavnet, for eksempel `/g/lisboa-host`. Du åpner den med gruppepassordet når passordet er satt. Inntil da virker token-lenken `/g/<token>`. Hashen ligger på `groups`. Etter omdøping peker den gamle kortadressen videre til den nye, og den krever samme innlogging.
 - Spillere med handicap. Gyldig handicap er 0.0 til 54.0.
 - Turer med destinasjon, lokale regler og yr-sted. En spiller som forlater turen mister scorene sine fra den turen.
 - Runder med bane, dato, tee time og henting. Datoer vises på norsk, for eksempel `Mandag 10.03`.
@@ -52,7 +52,9 @@ flask --app app run
 
 Tabellene opprettes ved første vanlige sideforespørsel. `/health` gjør det ikke.
 
-Åpne `/start` og skriv `ORGANIZER_SECRET` for å opprette en gruppe. Del kortadressen i nettleseren. Forsiden tar imot en innlimt gruppelenke og sender deg videre.
+Åpne `/start` og skriv `ORGANIZER_SECRET` for å opprette en gruppe. Passordfeltet der er valgfritt. Uten passord deler du token-lenken. Med passord logger du inn på forsiden med gruppenavn og passord. Forsiden tar også imot en innlimt gruppelenke og sender deg videre til den adressen.
+
+POST-skjemaene sender et CSRF-token. For mange forsøk på innlogging og på `/start` blir avvist. `/baner` er åpen for alle, og POST mot `/baner` stopper etter for mange forsøk.
 
 ## Produksjon
 
@@ -62,7 +64,7 @@ Tabellene opprettes ved første vanlige sideforespørsel. `/health` gjør det ik
 gunicorn -c gunicorn.conf.py app:app
 ```
 
-Sett `DATABASE_URL`, `FLASK_SECRET_KEY` og `ORGANIZER_SECRET` i Render. `FLASK_SECRET_KEY` er en lang tilfeldig streng som signerer innloggingen på `/start`. `ORGANIZER_SECRET` er koden du skriver der. En `postgres://`-adresse skrives om til `postgresql://` ved oppstart. Mot Neon brukes pooler-tilkoblingen (`-pooler`) med `NullPool`; ellers en liten connection pool med `pool_pre_ping`.
+Sett `DATABASE_URL`, `FLASK_SECRET_KEY` og `ORGANIZER_SECRET` i Render. `FLASK_SECRET_KEY` er en lang tilfeldig streng som signerer sesjonen. `ORGANIZER_SECRET` er koden du skriver på `/start`. En `postgres://`-adresse skrives om til `postgresql://` ved oppstart. Mot Neon brukes pooler-tilkoblingen (`-pooler`) med `NullPool`; ellers en liten connection pool med `pool_pre_ping`.
 
 Sesjonskaken er `Secure` når databasen er Postgres. Lokal kjøring mot SQLite, også med `FLASK_ENV=production`, lar kaken virke over `http://127.0.0.1`.
 
@@ -70,7 +72,7 @@ Sesjonskaken er `Secure` når databasen er Postgres. Lokal kjøring mot SQLite, 
 
 ## Database
 
-Modellene ligger i `database.py`: `groups`, `group_aliases`, `players`, `trips`, `trip_players`, `rounds`, `round_scores`, `golf_courses`, `course_tees`.
+Modellene ligger i `database.py`: `groups` med `password_hash`, `group_aliases`, `players`, `trips`, `trip_players`, `rounds`, `round_scores`, `golf_courses`, `course_tees`, `login_attempts`.
 
 ## Prosjektstruktur
 
@@ -93,10 +95,10 @@ golf/
 
 | Sti | Merknad |
 | --- | --- |
-| `/` | Lim inn gruppelenken |
+| `/` | Innlogging med gruppenavn og passord. Du kan også lime inn gruppelenken |
 | `/start` | Arrangør. Krever `ORGANIZER_SECRET` |
-| `/g/<slug>` | Gruppen. Gammel slug videresendes, gammel token virker |
-| `/baner` | Felles baner |
+| `/g/<slug>` | Gruppen. Krever innlogging når passordet er satt. Token-lenken virker til passordet er satt |
+| `/baner` | Felles baner. Åpen for alle. POST er begrenset |
 | `/health` | Ingen database |
 
 ## Credits

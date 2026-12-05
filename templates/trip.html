@@ -90,6 +90,7 @@
           <span class="entity-row__meta">{{ '%.1f'|format(membership.handicap) }}</span>
         </span>
         <form method="post" action="{{ url_for('leave_trip', token=group.slug, trip_id=trip.id, player_id=membership.player.id) }}">
+          {% include "_csrf.html" %}
           <button class="btn btn--danger btn--small" type="submit" aria-label="Fjern {{ membership.player.name }}">Fjern</button>
         </form>
       </div>
@@ -112,6 +113,7 @@
           <span class="entity-row__meta">{{ '%.1f'|format(player.handicap) }}</span>
         </span>
         <form method="post" action="{{ url_for('join_trip', token=group.slug, trip_id=trip.id, player_id=player.id) }}">
+          {% include "_csrf.html" %}
           <button class="btn btn--ghost btn--small" type="submit" aria-label="Legg til {{ player.name }}">Legg til</button>
         </form>
       </div>
@@ -121,6 +123,7 @@
   </div>
   {% endif %}
   <form class="form band" method="post" action="{{ url_for('show_trip', token=group.slug, trip_id=trip.id) }}">
+    {% include "_csrf.html" %}
     <div class="section__head">
       <h2>Opplysninger</h2>
     </div>
@@ -148,6 +151,7 @@
     </div>
   </form>
   <form method="post" action="{{ url_for('delete_trip', token=group.slug, trip_id=trip.id) }}">
+    {% include "_csrf.html" %}
     <button class="btn btn--danger" type="submit">Slett tur</button>
   </form>
 </section>

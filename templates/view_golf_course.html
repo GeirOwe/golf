@@ -23,6 +23,7 @@
   {% endif %}
 
   <form class="form" method="post" id="course-form" data-fetch-url="{{ url_for('fetch_course_data') }}">
+    {% include "_csrf.html" %}
     {% include "course_fields.html" %}
     <div class="form__actions">
       <button class="btn btn--primary" type="submit">Lagre endringer</button>
