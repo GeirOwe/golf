@@ -845,7 +845,9 @@ def test_course_home_returns_to_the_open_group_or_trip(tmp_path):
     assert 'href="/">Hjem</a>' in alone
 
     client.post("/start", data={"secret": "verify-secret"})
-    group = client.post("/start/groups", data={"name": "Fjord"}).headers["Location"]
+    group = client.post(
+        "/start/groups", data={"name": "Fjord", "password": "gruppa"}
+    ).headers["Location"]
     enter_group(client, group)
     client.get(group)
     listed = client.get("/baner").get_data(as_text=True)

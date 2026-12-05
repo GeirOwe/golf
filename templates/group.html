@@ -60,7 +60,7 @@
     <form class="form" method="post" action="{{ url_for('set_group_password', token=group.slug) }}">
       {% include "_csrf.html" %}
       <div class="field">
-        <label for="password">Passord</label>
+        <label for="password">Bytt passord</label>
         <input class="input" id="password" name="password" type="password" maxlength="128" autocomplete="new-password">
         {% if password_error %}
         <p class="field__error">{{ password_error }}</p>

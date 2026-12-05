@@ -191,25 +191,24 @@ def test_script_refuses_a_database_that_is_already_new(tmp_path):
     assert "trips" in tables
 
 
-def test_gate_lists_no_group_names_and_opens_the_link(tmp_path):
+def test_gate_lists_no_group_names_and_drops_a_pasted_link(tmp_path):
     _use_database(tmp_path / "golf.db")
     client = app.test_client()
     client.post("/start", data={"secret": "verify-secret"})
-    opened = client.post("/start/groups", data={"name": "Lisboa"})
-    token_path = opened.headers["Location"]
+    opened = client.post("/start/groups", data={"name": "Lisboa", "password": "gruppa"})
+    assert opened.status_code == 302
+    group_path = opened.headers["Location"]
     home = client.get("/")
     body = home.get_data(as_text=True)
     assert home.status_code == 200
-    assert "Lenken til gruppen" in body
+    assert "Innlogging" in body
+    assert "Lenken til gruppen" not in body
+    assert 'name="link"' not in body
     assert "Out of bounds" not in body
     assert "Lisboa" not in body
 
-    pasted = "https://example.com" + token_path + "/trips/1"
+    pasted = "https://example.com" + group_path + "/trips/1"
     followed = client.post("/", data={"link": pasted})
-    assert followed.status_code == 302
-    assert followed.headers["Location"].endswith(token_path + "/trips/1")
-    assert "example.com" not in followed.headers["Location"]
-
-    rejected = client.post("/", data={"link": "https://example.com/start"})
-    assert rejected.status_code == 200
-    assert "Lim inn lenken til gruppen." in rejected.get_data(as_text=True)
+    assert followed.status_code != 302
+    assert group_path not in followed.headers.get("Location", "")
+    assert "example.com" not in followed.headers.get("Location", "")

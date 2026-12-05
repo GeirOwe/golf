@@ -38,7 +38,7 @@ def _client(tmp_path):
 
 
 def _open_group(client, name):
-    opened = client.post("/start/groups", data={"name": name})
+    opened = client.post("/start/groups", data={"name": name, "password": "gruppa"})
     assert opened.status_code == 302
     path = opened.headers["Location"]
     enter_group(client, path)

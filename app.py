@@ -3,7 +3,7 @@ import os
 import re
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import quote, urlparse
+from urllib.parse import quote
 
 from dotenv import load_dotenv
 from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
@@ -839,50 +839,19 @@ def health():
     return {"status": "ok"}, 200
 
 
-def _group_link(raw):
-    text = (raw or "").strip()
-    if not text or text.startswith("//") or "\\" in text:
-        return None
-    if "://" in text:
-        path = urlparse(text).path or ""
-    else:
-        path = text.split("?", 1)[0].split("#", 1)[0]
-    if not path.startswith("/g/"):
-        return None
-    token = path[3:].split("/", 1)[0]
-    if not token or token in {".", ".."}:
-        return None
-    if ".." in path.split("/"):
-        return None
-    return path
-
-
-def _gate_page(group_text, login_error=None, link="", error=None, next_path=""):
+def _gate_page(group_text, login_error=None, next_path=""):
     return render_template(
         "gate.html",
         group_text=group_text,
         login_error=login_error,
-        link=link,
-        error=error,
         next_path=_local_next(next_path),
     )
 
 
-@app.route("/", methods=["GET", "POST"])
+@app.route("/")
 def home():
-    error = None
-    link = ""
-    if request.method == "POST":
-        link = (request.form.get("link") or "").strip()
-        target = _group_link(link)
-        if target is None:
-            error = "Lim inn lenken til gruppen."
-        else:
-            return redirect(target)
     return _gate_page(
         request.args.get("gruppe") or "",
-        link=link,
-        error=error,
         next_path=request.args.get("next") or "",
     )
 
@@ -1076,7 +1045,7 @@ def create_group():
         return render_template("organizer.html", organizer=False, rejected=False)
     name = (request.form.get("name") or "").strip()
     error = _group_name_error(name)
-    password_hash, password_error = _password_hash(request.form.get("password") or "", False)
+    password_hash, password_error = _password_hash(request.form.get("password") or "", True)
     if error or password_error:
         return render_template(
             "organizer.html",

@@ -20,7 +20,7 @@
     </div>
     <div class="field">
       <label for="password">Passord</label>
-      <input class="input" id="password" name="password" type="password" maxlength="128" autocomplete="new-password">
+      <input class="input" id="password" name="password" type="password" maxlength="128" autocomplete="new-password" required>
       {% if password_error and not password_group_id %}
       <p class="field__error">{{ password_error }}</p>
       {% endif %}
@@ -41,8 +41,6 @@
       </a>
       {% if group.password_hash %}
       <p>Passord satt</p>
-      {% else %}
-      <p>/g/{{ group.token }}</p>
       {% endif %}
       <form class="form" method="post" action="{{ url_for('set_organizer_password', group_id=group.id) }}">
         {% include "_csrf.html" %}

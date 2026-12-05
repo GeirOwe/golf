@@ -39,7 +39,7 @@ def _client(tmp_path):
 
 
 def _open_group(client, name):
-    opened = client.post("/start/groups", data={"name": name})
+    opened = client.post("/start/groups", data={"name": name, "password": "gruppa"})
     assert opened.status_code == 302
     path = opened.headers["Location"]
     enter_group(client, path)
@@ -242,7 +242,7 @@ def test_player_pages_stay_on_the_group(tmp_path):
 
     home = client.get("/")
     home_body = home.get_data(as_text=True)
-    assert "Lenken til gruppen" in home_body
+    assert "Lenken til gruppen" not in home_body
     assert "Out of bounds" not in home_body
     assert "<title>Innlogging</title>" in home_body
     assert "Ada" not in home_body

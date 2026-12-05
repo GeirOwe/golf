@@ -39,21 +39,6 @@
           <button class="btn btn--primary" type="submit">Fortsett</button>
         </form>
       </section>
-      <section class="band">
-        <h2>Lenken til gruppen</h2>
-        <p>Lim inn lenken du fikk.</p>
-        <form class="form" method="post" action="{{ url_for('home') }}">
-          {% include "_csrf.html" %}
-          <div class="field">
-            <label for="link">Lenken til gruppen</label>
-            <input class="input" id="link" name="link" value="{{ link }}" autocomplete="off" placeholder="/g/…">
-            {% if error %}
-            <p class="field__error">{{ error }}</p>
-            {% endif %}
-          </div>
-          <button class="btn btn--primary" type="submit">Åpne</button>
-        </form>
-      </section>
     </main>
     <footer class="site-footer"><p>Golf - et Owen Labs produkt</p></footer>
   </div>

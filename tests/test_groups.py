@@ -40,8 +40,8 @@ def test_token_lookup_hides_the_other_group(tmp_path):
     assert opened.status_code == 200
     assert "Fjord" not in opened.get_data(as_text=True)
 
-    first = client.post("/start/groups", data={"name": "Fjord"})
-    second = client.post("/start/groups", data={"name": "Algarve"})
+    first = client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    second = client.post("/start/groups", data={"name": "Algarve", "password": "gruppa"})
     assert first.status_code == 302
     assert first.headers["Location"] == "/g/fjord"
     assert second.headers["Location"] == "/g/algarve"
@@ -79,7 +79,7 @@ def test_token_lookup_hides_the_other_group(tmp_path):
 def test_wrong_secret_hides_group_names(tmp_path):
     client = _client(tmp_path)
     client.post("/start", data={"secret": "verify-secret"})
-    client.post("/start/groups", data={"name": "Fjord"})
+    client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
 
     other = app.test_client()
     missed = other.post("/start", data={"secret": "wrong-secret"})
@@ -93,19 +93,20 @@ def test_wrong_secret_hides_group_names(tmp_path):
     kept = client.get("/start")
     assert "Fjord" in kept.get_data(as_text=True)
 
-    blocked = other.post("/start/groups", data={"name": "Algarve"})
+    blocked = other.post("/start/groups", data={"name": "Algarve", "password": "gruppa"})
     assert "Algarve" not in blocked.get_data(as_text=True)
     assert "Algarve" not in client.get("/start").get_data(as_text=True)
 
 
-def test_home_asks_for_the_group_link(tmp_path):
+def test_home_is_the_login_form(tmp_path):
     client = _client(tmp_path)
     client.post("/start", data={"secret": "verify-secret"})
-    client.post("/start/groups", data={"name": "Fjord"})
+    client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
     home = client.get("/")
     body = home.get_data(as_text=True)
     assert home.status_code == 200
-    assert "Lenken til gruppen" in body
+    assert "Innlogging" in body
+    assert "Lenken til gruppen" not in body
     assert "Out of bounds" not in body
     assert "<title>Innlogging</title>" in body
     assert "Fjord" not in body
@@ -115,10 +116,12 @@ def test_home_asks_for_the_group_link(tmp_path):
 def test_rename_keeps_the_link_and_the_other_group(tmp_path):
     client = _client(tmp_path)
     client.post("/start", data={"secret": "verify-secret"})
-    created = client.post("/start/groups", data={"name": "Fjord"})
+    created = client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
     path = created.headers["Location"]
     enter_group(client, path)
-    algarve = client.post("/start/groups", data={"name": "Algarve"}).headers["Location"]
+    algarve = client.post(
+        "/start/groups", data={"name": "Algarve", "password": "gruppa"}
+    ).headers["Location"]
 
     form = client.get(path + "/navn")
     form_body = form.get_data(as_text=True)
@@ -153,8 +156,9 @@ def test_rename_keeps_the_link_and_the_other_group(tmp_path):
         from database import Group
         token = Group.query.filter_by(name="Kyst").one().token
     kept = client.get("/g/" + token)
-    assert kept.status_code == 200
-    assert "<title>Kyst</title>" in kept.get_data(as_text=True)
+    assert kept.status_code == 302
+    assert kept.headers["Location"].startswith("/?gruppe=kyst")
+    assert "<title>Kyst</title>" not in kept.get_data(as_text=True)
 
 
 def test_group_create_retries_when_the_slug_insert_collides(tmp_path, monkeypatch):
@@ -172,7 +176,7 @@ def test_group_create_retries_when_the_slug_insert_collides(tmp_path, monkeypatc
         return original()
 
     monkeypatch.setattr(db.session, "commit", commit)
-    created = client.post("/start/groups", data={"name": "Fjord"})
+    created = client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
     assert created.status_code == 302
     assert created.headers["Location"] == "/g/fjord"
     assert state["hits"] == 2
@@ -234,7 +238,9 @@ def test_missing_finale_bonus_column_is_added(tmp_path):
 def test_long_group_name_is_rejected(tmp_path):
     client = _client(tmp_path)
     client.post("/start", data={"secret": "verify-secret"})
-    rejected = client.post("/start/groups", data={"name": "A" * 121})
+    rejected = client.post(
+        "/start/groups", data={"name": "A" * 121, "password": "gruppa"}
+    )
     assert rejected.status_code == 200
     assert "Navnet er for langt." in rejected.get_data(as_text=True)
     assert "A" * 121 not in client.get("/start").get_data(as_text=True)
@@ -243,8 +249,12 @@ def test_long_group_name_is_rejected(tmp_path):
 def test_strokes_stay_inside_the_group(tmp_path):
     client = _client(tmp_path)
     client.post("/start", data={"secret": "verify-secret"})
-    path = client.post("/start/groups", data={"name": "Fjord"}).headers["Location"]
-    other = client.post("/start/groups", data={"name": "Algarve"}).headers["Location"]
+    path = client.post(
+        "/start/groups", data={"name": "Fjord", "password": "gruppa"}
+    ).headers["Location"]
+    other = client.post(
+        "/start/groups", data={"name": "Algarve", "password": "gruppa"}
+    ).headers["Location"]
     enter_group(client, path)
     client.post(path + "/players", data={"name": "Ada", "handicap": "12.4"})
     enter_group(client, other)

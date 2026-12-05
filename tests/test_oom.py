@@ -38,7 +38,7 @@ def _client(tmp_path):
 
 
 def _open_group(client, name):
-    opened = client.post("/start/groups", data={"name": name})
+    opened = client.post("/start/groups", data={"name": name, "password": "gruppa"})
     assert opened.status_code == 302
     path = opened.headers["Location"]
     enter_group(client, path)
@@ -248,7 +248,7 @@ def test_duplicate_round_scores_collapse_before_the_unique_index(tmp_path):
 
     client = _client(tmp_path)
     client.post("/start", data={"secret": "verify-secret"})
-    client.post("/start/groups", data={"name": "Fjord"})
+    client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
     with app.app_context():
         db.session.execute(text("ALTER TABLE round_scores RENAME TO round_scores_old"))
         db.session.execute(text(

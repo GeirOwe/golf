@@ -1,19 +1,8 @@
 def enter_group(client, path):
-    """Open a group that still has no password, using its token."""
+    """Enter a group created with password gruppa."""
     slug = _slug(path)
-    application = client.application
-    with application.app_context():
-        from database import Group, GroupAlias
-
-        group = Group.query.filter_by(slug=slug).one_or_none()
-        if group is None:
-            alias = GroupAlias.query.filter_by(slug=slug).one_or_none()
-            if alias is None:
-                raise AssertionError(path)
-            group = Group.query.filter_by(id=alias.group_id).one()
-        token = group.token
-    response = client.get("/g/" + token)
-    if response.status_code != 200:
+    response = client.post("/inn", data={"group": slug, "password": "gruppa"})
+    if response.status_code != 302:
         raise AssertionError((path, response.status_code, response.get_data(as_text=True)))
     return response
 
