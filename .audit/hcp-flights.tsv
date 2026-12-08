@@ -1,0 +1,5 @@
+ts	phase	decision	why	evidence	result
+2026-12-08T15:29:37Z	frame	Hcp only on Player; flights as pure module plus one JSON plan on Trip	One owner for handicap; schedule is a value regenerated as a whole	architect: A vs hybrid TripPlayer; JSON vs normalized tables	picked A + JSON column
+2026-12-08T15:40:00Z	hcp	Dropped trip_players.handicap; all reads use player.handicap	One source of truth so live edits show on trip and strokes	tests/test_trips.py::test_trip_reads_handicap_from_player_list	tests green
+2026-12-08T15:41:00Z	flights	Pure flights.py plus JSON trip.flight_plan and /flights UI	Schedule is a regenerable value; lock flags keep played days	tests/test_flights.py acceptance cases	8x4 acceptance + 40p under 2s green
+2026-12-08T15:45:00Z	verify	Browser path: Ada hcp 18.2 live on trip; flights generated	Prove-it-works on the real Flask UI against scratch sqlite	/opt/cursor/artifacts/hcp-live-on-trip.png, flights-generated.png	VERIFIED

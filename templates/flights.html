@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+
+{% block title %}{{ trip.name }}{% endblock %}
+{% block brand %}{{ trip.name }}{% endblock %}
+{% block content %}
+<section class="section">
+  <p class="crumbs">
+    <a href="{{ url_for('show_group', token=group.slug) }}">{{ group.name }}</a>
+    <a href="{{ url_for('show_trip', token=group.slug, trip_id=trip.id) }}">{{ trip.name }}</a>
+  </p>
+  <div class="section__head">
+    <h1>Flight-oppsett</h1>
+    <p>Nummer 1 er laveste handicap fra spillerlisten. Stablefordpoeng endres ikke.</p>
+  </div>
+
+  <form class="form band" method="post" action="{{ url_for('trip_flights', token=group.slug, trip_id=trip.id) }}">
+    {% include "_csrf.html" %}
+    <div class="field">
+      <label for="days">Antall dager</label>
+      <input class="input" id="days" name="days" type="number" min="1" max="14" value="{{ form_days }}">
+    </div>
+    <div class="field">
+      <label for="flight_size">Fast flightstørrelse (valgfritt)</label>
+      <select class="input" id="flight_size" name="flight_size">
+        <option value="" {% if not form_size %}selected{% endif %}>Automatisk (jevn fordeling)</option>
+        <option value="2" {% if form_size == '2' %}selected{% endif %}>2</option>
+        <option value="3" {% if form_size == '3' %}selected{% endif %}>3</option>
+        <option value="4" {% if form_size == '4' %}selected{% endif %}>4</option>
+      </select>
+    </div>
+    {% if view %}
+    <div class="field">
+      <span class="field-label">Lås spilte dager</span>
+      <ul class="check-list">
+        {% for locked in view.locked %}
+        <li>
+          <label>
+            <input type="checkbox" name="lock_{{ loop.index0 }}" value="1" {% if locked %}checked{% endif %}>
+            Dag {{ loop.index }}
+          </label>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    {% if error %}
+    <p class="field__error">{{ error }}</p>
+    {% endif %}
+    <div class="form__actions">
+      <button class="btn btn--primary" type="submit" name="action" value="generate">
+        {% if view %}Oppdater{% else %}Generer{% endif %}
+      </button>
+      {% if view %}
+      <button class="btn btn--ghost" type="submit" name="action" value="regenerate">Generer på nytt</button>
+      {% endif %}
+      <a class="btn btn--ghost" href="{{ url_for('show_trip', token=group.slug, trip_id=trip.id) }}">Tilbake</a>
+    </div>
+  </form>
+
+  {% if numbered %}
+  <div class="band">
+    <div class="section__head">
+      <h2>Nummerering</h2>
+      <p>{{ player_count }} spillere etter handicap.</p>
+    </div>
+    <ul class="entity-list">
+      {% for row in numbered %}
+      <li>
+        <div class="entity-row">
+          <span class="entity-row__main">
+            <span class="entity-row__name">{{ row.number }}. {{ row.name }}</span>
+            <span class="entity-row__meta">{{ '%.1f'|format(row.handicap) }}</span>
+          </span>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% if view %}
+  <div class="band">
+    <div class="section__head">
+      <h2>Oppsett</h2>
+      <p>{{ view.never_meet }} par møtes aldri · maks {{ view.max_meets }} møter for ett par</p>
+    </div>
+    <div class="sheet-scroll">
+      <table class="sheet flight-grid">
+        <thead>
+          <tr>
+            <th>Dag</th>
+            {% set flight_count = view.days[0]|length if view.days else 0 %}
+            {% for _ in range(flight_count) %}
+            <th>Flight {{ loop.index }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for day in view.days %}
+          <tr>
+            <th scope="row">
+              Dag {{ loop.index }}
+              {% if view.locked[loop.index0] %}<span class="entity-row__meta">låst</span>{% endif %}
+            </th>
+            {% for flight in day %}
+            <td>
+              {% for member in flight %}
+              <div>{{ member.number }}. {{ member.name }}</div>
+              {% endfor %}
+            </td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="band">
+    <div class="section__head">
+      <h2>Møtematrise</h2>
+      <p>Hvor mange ganger hvert par deler flight.</p>
+    </div>
+    <div class="sheet-scroll">
+      <table class="sheet flight-matrix">
+        <thead>
+          <tr>
+            <th></th>
+            {% for label in view.labels %}
+            <th class="num">{{ loop.index }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in view.matrix %}
+          <tr>
+            <th scope="row">{{ loop.index }}. {{ view.labels[loop.index0] }}</th>
+            {% set row_index = loop.index0 %}
+            {% for cell in row %}
+            <td class="num">{% if loop.index0 == row_index %}–{% else %}{{ cell }}{% endif %}</td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% elif player_count < 2 %}
+  <p class="empty">Legg til minst to spillere på turen før du genererer flights.</p>
+  {% endif %}
+</section>
+{% endblock %}
