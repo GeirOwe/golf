@@ -17,13 +17,17 @@
   {% if golf_round %}
   <form class="form" method="post" action="{{ url_for('show_finale', token=group.slug, trip_id=trip.id) }}">
     {% include "_csrf.html" %}
-    {% for row in rows %}
-    <div class="field">
-      <label for="score-{{ row.player.id }}">{{ row.player.name }}</label>
-      <p class="entity-row__meta">Bonus {{ row.bonus }}</p>
-      <input class="input" id="score-{{ row.player.id }}" name="score_{{ row.player.id }}" type="number" min="0" max="200" step="1" inputmode="numeric" value="{{ row.value }}">
+    <div class="score-list">
+      {% for row in rows %}
+      <div class="field field--score">
+        <div class="field--score__main">
+          <label for="score-{{ row.player.id }}">{{ row.player.name }}</label>
+          <p class="entity-row__meta">Bonus {{ row.bonus }}</p>
+        </div>
+        <input class="input input--score" id="score-{{ row.player.id }}" name="score_{{ row.player.id }}" type="number" min="0" max="200" step="1" inputmode="numeric" value="{{ row.value }}">
+      </div>
+      {% endfor %}
     </div>
-    {% endfor %}
     {% if error %}
     <p class="field__error">{{ error }}</p>
     {% endif %}

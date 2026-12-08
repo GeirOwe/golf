@@ -1,0 +1,21 @@
+feature id: compact-score-fields
+url: http://127.0.0.1:59467
+run_id: 20261208162517-2854
+
+Flow (UI only): group CompactScore, player Verify Ada (12.4), course Verify Hills (Gul/Herre 72 71.2 125, Rød/Dame 72 75.1 134, 18 holes),
+trip "Høst 2026" (Lisboa), round 1 OOM 2026-10-20 09:30 Sandvika, round 2 Finale 2026-10-21 10:00 Lobby.
+
+OOM score page (/g/compactscore/trips/1/rounds/1/scores), heading "Registrer score":
+  Same-line layout: YES. Label "Verify Ada" (x=112, y=275, h=25) and input score_1 (x=507.6, y=263, w=48, h=49) share one row;
+  vertical centres match (~288px). Input is a compact 48px-wide field at the right edge of the row, not full-width under the name.
+  Entered 36 and saved OK.
+  document.title: "Høst 2026"
+
+Finale score page (/g/compactscore/trips/1/finale), heading "Finale":
+  Same-line layout: YES. Left block (field--score__main) holds "Verify Ada" and "Bonus 4" stacked on the left (x=112, y=263..312);
+  compact 48x49 input at x=507.6, y=263 on the right of the same row.
+  Entered 30 and saved OK; redirected to Finaleresultat: Verify Ada, Bonus 4, Score 30, Total 34 (rank 1).
+  document.title: "Høst 2026"
+
+Screenshots: oom-score-entry.png, finale-score-entry.png, finale-after-save.png, finale-resultat.png
+Video: compact-score-walkthrough.webm
