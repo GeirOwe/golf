@@ -17,6 +17,7 @@
       <a class="btn btn--ghost" href="{{ url_for('show_finale', token=group.slug, trip_id=trip.id) }}">Finale</a>
       {% endif %}
       <a class="btn btn--ghost" href="{{ url_for('show_oom', token=group.slug, trip_id=trip.id) }}">Tabell OOM</a>
+      <a class="btn btn--ghost" href="{{ url_for('trip_flights', token=group.slug, trip_id=trip.id) }}">Flight-oppsett</a>
       <a class="btn btn--primary" href="{{ url_for('new_round', token=group.slug, trip_id=trip.id) }}">Ny runde</a>
       <a class="btn btn--ghost" href="{{ url_for('list_golf_courses') }}">Baner</a>
     </div>
@@ -87,7 +88,7 @@
       <div class="entity-row">
         <span class="entity-row__main">
           <span class="entity-row__name">{{ membership.player.name }}</span>
-          <span class="entity-row__meta">{{ '%.1f'|format(membership.handicap) }}</span>
+          <span class="entity-row__meta">{{ '%.1f'|format(membership.player.handicap) }}</span>
         </span>
         <form method="post" action="{{ url_for('leave_trip', token=group.slug, trip_id=trip.id, player_id=membership.player.id) }}">
           {% include "_csrf.html" %}

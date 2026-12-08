@@ -75,7 +75,7 @@ def test_deleting_a_player_removes_their_scores(tmp_path):
             par=72, course_rating=71.2, slope_rating=125,
         )
         trip = Trip(group_id=player.group_id, name="Høst", destination_name="Lisboa")
-        trip.memberships.append(TripPlayer(player_id=player.id, handicap=player.handicap))
+        trip.memberships.append(TripPlayer(player_id=player.id))
         db.session.add_all([course, tee, trip])
         db.session.flush()
         golf_round = Round(

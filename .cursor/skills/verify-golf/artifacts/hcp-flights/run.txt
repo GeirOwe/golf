@@ -1,0 +1,8 @@
+feature_id: hcp-flights
+entry: /start then group VerifyHcp, trip Høst Verify, /flights
+url: http://127.0.0.1:58757
+proof:
+- 05-trip-ada-18.2.png — Ada handicap 18.2 on trip after group edit
+- 07-flights-generated.png — numbering, day×flight table, meet matrix
+sql: SELECT name, handicap FROM players → Ada 18.2; PRAGMA trip_players has no handicap
+pytest: 84 passed including test_flights acceptance cases
