@@ -377,6 +377,7 @@ def test_training_round_stays_out_of_oom_and_finale(tmp_path):
 
     listed = client.get(trip).get_data(as_text=True)
     assert "· Trening" in listed
+    assert "· OOM" not in listed
     edit = client.get(f"{trip}/rounds/{round_id}").get_data(as_text=True)
     assert 'value="trening" selected' in edit
     scores = client.get(f"{trip}/rounds/{round_id}/scores").get_data(as_text=True)
@@ -393,6 +394,9 @@ def test_training_round_stays_out_of_oom_and_finale(tmp_path):
     assert counted.status_code == 302
     with app.app_context():
         oom_id = Round.query.filter_by(kind="oom").one().id
+    listed_with_oom = client.get(trip).get_data(as_text=True)
+    assert "· OOM" in listed_with_oom
+    assert "· Trening" in listed_with_oom
     client.post(f"{trip}/rounds/{oom_id}/scores", data={f"score_{player_id}": "22"})
     table = client.get(trip + "/oom").get_data(as_text=True)
     assert 'class="num">22' in table

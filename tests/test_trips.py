@@ -168,6 +168,7 @@ def test_new_trip_keeps_unchecked_players_and_earlier_rounds(tmp_path):
     assert "Blå" in round_body
     assert "09:30" in round_body
     assert "Sandvika" in round_body
+    assert "· OOM" in round_body
     assert "10 dager til tee-off" in round_body
     with app.app_context():
         first_round = Round.query.one()

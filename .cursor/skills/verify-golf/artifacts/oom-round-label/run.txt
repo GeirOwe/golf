@@ -1,0 +1,12 @@
+feature id: oom-round-label
+url: http://127.0.0.1:33575
+run_id: 20261208192843-6937
+
+Group OomLabel; player Verify Ada (12.4); course Verify Hills (Gul/Herre, Rød/Dame); trip "Høst 2026" (Lisboa), UI only.
+Runder list meta lines observed on /g/oomlabel/trips/1:
+  Tirsdag 20.10 · Gul · 09:30 · Sandvika · OOM
+  Onsdag 21.10 · Gul · 10:00 · Lobby · Trening
+  Torsdag 22.10 · Gul · 11:00 · Gate · Finale
+Result: "· OOM" appears, same pattern as "· Trening" and "· Finale".
+document.title: "Høst 2026"
+Screenshots: rounds-with-oom-label.png (full viewport), rounds-with-oom-label-list.png (Runder card)
