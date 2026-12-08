@@ -13,11 +13,13 @@ _DB_PATH = Path(tempfile.mkdtemp(prefix="golf-flights-")) / "golf.db"
 os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
 
 from flights import (  # noqa: E402
+    annotate_schedule,
     flight_sizes,
     generate_seed,
     meet_stats,
     number_players,
     optimize_schedule,
+    roster_matches_schedule,
     score_schedule,
 )
 
@@ -27,6 +29,15 @@ def _players(*rows):
         {"id": index, "name": name, "handicap": hcp}
         for index, (name, hcp) in enumerate(rows, start=1)
     ]
+
+
+def test_roster_match_and_annotate_skip_unknown_ids():
+    numbered = number_players(_players(("Ada", 12.4), ("Bo", 8.0)))
+    ids = [row["id"] for row in numbered]
+    assert roster_matches_schedule(ids, [[ids]])
+    assert not roster_matches_schedule(ids, [[[ids[0], 999]]])
+    annotated = annotate_schedule([[[ids[0], 999]]], numbered)
+    assert [row["id"] for row in annotated[0][0]] == [ids[0]]
 
 
 def test_numbering_lowest_hcp_is_one_ties_by_name():

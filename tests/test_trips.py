@@ -633,6 +633,7 @@ def test_trip_flight_setup_generates_and_regenerates(tmp_path):
             "days": "4",
             "flight_size": "4",
             "action": "regenerate",
+            "locks_submitted": "1",
             "lock_0": "1",
         },
         follow_redirects=True,

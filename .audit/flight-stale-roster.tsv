@@ -1,0 +1,3 @@
+ts	phase	decision	why	evidence	result
+2026-12-08T15:45:00Z	repro	KeyError on annotate when roster drifts; unlock-all ignored	lock_form fell back to existing locked when no lock_* posted	pytest 5 failing tests before fix	reproduced
+2026-12-08T15:48:00Z	fix	Match roster to schedule; locks_submitted; skip unknown ids	Root cause is missing roster invariant and ambiguous empty checkbox POST	flights.py roster_matches_schedule; app _parse_flight_form	90 pytest green; verify-golf browser
