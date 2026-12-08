@@ -1,4 +1,5 @@
 import hmac
+import json
 import os
 import re
 import unicodedata
@@ -29,6 +30,13 @@ from database import (
     db,
 )
 from course_lookup import fetch_ratings, fetch_scorecard
+from flights import (
+    annotate_schedule,
+    generate_seed,
+    meet_stats,
+    number_players,
+    optimize_schedule,
+)
 from models import HandicapError, course_handicap
 from scoring import finale_table, oom_table
 
@@ -797,6 +805,30 @@ def ensure_round_score_unique():
     db.session.commit()
 
 
+def ensure_trip_flight_plan_column():
+    """Add trips.flight_plan for saved flight schedules."""
+    bind = db.session.get_bind()
+    if "trips" not in inspect(bind).get_table_names():
+        return
+    columns = {column["name"] for column in inspect(bind).get_columns("trips")}
+    if "flight_plan" in columns:
+        return
+    db.session.execute(text("ALTER TABLE trips ADD COLUMN flight_plan TEXT"))
+    db.session.commit()
+
+
+def ensure_trip_player_handicap_dropped():
+    """Handicap lives only on players. Drop any copy on trip_players."""
+    bind = db.session.get_bind()
+    if "trip_players" not in inspect(bind).get_table_names():
+        return
+    columns = {column["name"] for column in inspect(bind).get_columns("trip_players")}
+    if "handicap" not in columns:
+        return
+    db.session.execute(text("ALTER TABLE trip_players DROP COLUMN handicap"))
+    db.session.commit()
+
+
 def _init_schema():
     """Create tables and apply lightweight column migrations."""
     db.create_all()
@@ -807,6 +839,8 @@ def _init_schema():
     ensure_golf_course_hole_count_column()
     ensure_course_hole_meters_column()
     ensure_round_score_unique()
+    ensure_trip_flight_plan_column()
+    ensure_trip_player_handicap_dropped()
 
 
 @app.before_request
@@ -1467,10 +1501,7 @@ def new_trip(token):
                 local_rules=rules,
             )
             for player in selected:
-                trip.memberships.append(TripPlayer(
-                    player_id=player.id,
-                    handicap=player.handicap,
-                ))
+                trip.memberships.append(TripPlayer(player_id=player.id))
             db.session.add(trip)
             db.session.commit()
             return redirect(url_for("show_trip", token=group.slug, trip_id=trip.id))
@@ -1522,7 +1553,6 @@ def join_trip(token, trip_id, player_id):
         db.session.add(TripPlayer(
             trip_id=trip.id,
             player_id=player.id,
-            handicap=player.handicap,
             finale_bonus=0 if locked else None,
         ))
         db.session.commit()
@@ -1872,9 +1902,9 @@ def _round_stroke_rows(trip, tee):
     return [
         {
             "name": membership.player.name,
-            "handicap": membership.handicap,
+            "handicap": membership.player.handicap,
             "strokes": course_handicap(
-                membership.handicap,
+                membership.player.handicap,
                 tee.slope_rating,
                 tee.course_rating,
                 tee.par,
@@ -2012,6 +2042,181 @@ def show_oom(token, trip_id):
         trip=trip,
         rounds=rounds,
         table=table,
+    )
+
+
+def _flight_player_rows(trip):
+    return [
+        {
+            "id": membership.player.id,
+            "name": membership.player.name,
+            "handicap": membership.player.handicap,
+        }
+        for membership in trip.members()
+    ]
+
+
+def _load_flight_plan(trip):
+    raw = trip.flight_plan
+    if not raw:
+        return None
+    try:
+        plan = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(plan, dict) or "schedule" not in plan:
+        return None
+    return plan
+
+
+def _default_flight_days(trip):
+    dates = {golf_round.play_date for golf_round in trip.rounds}
+    return max(len(dates), 1)
+
+
+def _played_day_indexes(trip, day_count):
+    """Mark early days locked when matching round dates already have scores."""
+    scored_dates = []
+    for golf_round in sorted(trip.rounds, key=lambda row: (row.play_date, row.id)):
+        if any(score.score is not None for score in golf_round.scores):
+            if golf_round.play_date not in scored_dates:
+                scored_dates.append(golf_round.play_date)
+    locked = [False] * day_count
+    for index, _play_date in enumerate(scored_dates):
+        if index < day_count:
+            locked[index] = True
+    return locked
+
+
+def _parse_flight_form(trip, regenerate):
+    players = _flight_player_rows(trip)
+    error = None
+    if len(players) < 2:
+        return None, "Trenger minst to spillere på turen."
+    days_raw = (request.form.get("days") or "").strip()
+    try:
+        days = int(days_raw)
+    except ValueError:
+        days = _default_flight_days(trip)
+    if days < 1 or days > 14:
+        return None, "Antall dager må være mellom 1 og 14."
+    size_raw = (request.form.get("flight_size") or "").strip()
+    fixed_size = None
+    if size_raw:
+        try:
+            fixed_size = int(size_raw)
+        except ValueError:
+            return None, "Flightstørrelse må være 2, 3 eller 4."
+        if fixed_size not in (2, 3, 4):
+            return None, "Flightstørrelse må være 2, 3 eller 4."
+    existing = _load_flight_plan(trip)
+    lock_posted = any(key.startswith("lock_") for key in request.form)
+    if lock_posted:
+        locked_flags = [
+            request.form.get(f"lock_{index}") == "1" for index in range(days)
+        ]
+    elif existing and existing.get("locked"):
+        locked_flags = list(existing["locked"][:days])
+        while len(locked_flags) < days:
+            locked_flags.append(False)
+    else:
+        locked_flags = _played_day_indexes(trip, days)
+    locked_days = [None] * days
+    if existing and existing.get("schedule"):
+        old = existing["schedule"]
+        for index, flag in enumerate(locked_flags):
+            if flag and index < len(old):
+                locked_days[index] = old[index]
+    salt = 0
+    if existing:
+        salt = int(existing.get("salt") or 0)
+        if regenerate:
+            salt += 1
+    seed = generate_seed(trip.id, salt)
+    try:
+        schedule = optimize_schedule(
+            [player["id"] for player in players],
+            days,
+            fixed_size=fixed_size,
+            seed=seed,
+            locked=locked_days,
+            time_budget_s=1.0,
+        )
+    except ValueError as exc:
+        return None, str(exc)
+    plan = {
+        "seed": seed,
+        "salt": salt,
+        "fixed_size": fixed_size,
+        "days": days,
+        "locked": locked_flags,
+        "schedule": schedule,
+    }
+    return plan, error
+
+
+def _flight_view(trip, plan, error=None, form_days=None, form_size=""):
+    players = _flight_player_rows(trip)
+    numbered = number_players(players) if players else []
+    view = None
+    if plan and plan.get("schedule"):
+        ids = [row["id"] for row in numbered]
+        stats = meet_stats(plan["schedule"], ids)
+        annotated = annotate_schedule(plan["schedule"], numbered)
+        labels = [row["name"] for row in numbered]
+        view = {
+            "days": annotated,
+            "locked": plan.get("locked") or [False] * len(annotated),
+            "matrix": stats["matrix"],
+            "labels": labels,
+            "never_meet": stats["never_meet"],
+            "max_meets": stats["max_meets"],
+            "numbers": numbered,
+        }
+        form_days = form_days if form_days is not None else plan.get("days")
+        if form_size == "" and plan.get("fixed_size"):
+            form_size = str(plan["fixed_size"])
+    if form_days is None:
+        form_days = _default_flight_days(trip)
+    return {
+        "view": view,
+        "error": error,
+        "form_days": form_days,
+        "form_size": form_size,
+        "player_count": len(players),
+        "numbered": numbered,
+    }
+
+
+@app.route("/g/<token>/trips/<int:trip_id>/flights", methods=["GET", "POST"])
+def trip_flights(token, trip_id):
+    group = _group_or_404(token)
+    trip = _trip_or_404(group, trip_id)
+    error = None
+    form_days = None
+    form_size = ""
+    if request.method == "POST":
+        regenerate = request.form.get("action") == "regenerate"
+        plan, error = _parse_flight_form(trip, regenerate)
+        form_days = request.form.get("days")
+        form_size = (request.form.get("flight_size") or "").strip()
+        try:
+            form_days = int(form_days) if form_days else _default_flight_days(trip)
+        except ValueError:
+            form_days = _default_flight_days(trip)
+        if error is None and plan is not None:
+            trip.flight_plan = json.dumps(plan)
+            db.session.commit()
+            return redirect(
+                url_for("trip_flights", token=group.slug, trip_id=trip.id)
+            )
+    plan = _load_flight_plan(trip)
+    ctx = _flight_view(trip, plan, error=error, form_days=form_days, form_size=form_size)
+    return render_template(
+        "flights.html",
+        group=group,
+        trip=trip,
+        **ctx,
     )
 
 

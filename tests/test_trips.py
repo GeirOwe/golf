@@ -251,7 +251,7 @@ def test_new_trip_keeps_unchecked_players_and_earlier_rounds(tmp_path):
         assert Trip.query.filter_by(name="Slett meg").one_or_none() is None
 
 
-def test_trip_stores_its_own_handicap_snapshot(tmp_path):
+def test_trip_reads_handicap_from_player_list(tmp_path):
     client = _client(tmp_path)
     client.post("/start", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
@@ -273,12 +273,13 @@ def test_trip_stores_its_own_handicap_snapshot(tmp_path):
         follow_redirects=True,
     )
     assert "18.2" in edited.get_data(as_text=True)
-    kept = client.get(trip).get_data(as_text=True)
-    assert "12.4" in kept
-    assert "18.2" not in kept
+    live = client.get(trip).get_data(as_text=True)
+    assert "18.2" in live
+    assert "12.4" not in live
     with app.app_context():
-        snapshot = TripPlayer.query.filter_by(player_id=players["Ada"].id).one()
-        assert snapshot.handicap == 12.4
+        membership = TripPlayer.query.filter_by(player_id=players["Ada"].id).one()
+        assert not hasattr(membership, "handicap") or "handicap" not in membership.__table__.columns
+        assert membership.player.handicap == 18.2
 
     client.post(f"{trip}/players/{players['Bo'].id}/delete")
     group_body = client.get(lisboa).get_data(as_text=True)
@@ -296,7 +297,7 @@ def test_trip_stores_its_own_handicap_snapshot(tmp_path):
     assert "9.5" in back
     with app.app_context():
         rejoined = TripPlayer.query.filter_by(player_id=players["Bo"].id).one()
-        assert rejoined.handicap == 9.5
+        assert rejoined.player.handicap == 9.5
         assert db.session.get(Player, players["Bo"].id) is not None
 
     client.post(f"{lisboa}/players/{players['Ada'].id}/delete")
@@ -467,9 +468,176 @@ def test_round_shows_received_strokes_for_its_tee(tmp_path):
     assert "Verify Hills · Gul (Herre)" in body
     assert "Par 72, CR 71.2, slope 125" in body
     assert "Ada" in body
-    assert "18.2" in body
-    assert 'class="num">19' in body
+    assert "5.0" in body
+    assert "18.2" not in body
+    assert 'class="num">5' in body
     assert "Bo" not in body
     enter_group(client, other)
     strokes = f"{other}/trips/{trip.rsplit('/', 1)[-1]}/rounds/{round_id}/mottatte-slag"
     assert client.get(strokes).status_code == 404
+
+
+def test_handicap_column_dropped_and_scores_stay(tmp_path):
+    import sqlite3
+
+    from sqlalchemy import inspect
+    from werkzeug.security import generate_password_hash
+
+    path = tmp_path / "legacy.db"
+    password_hash = generate_password_hash("gruppa")
+    connection = sqlite3.connect(path)
+    connection.executescript(
+        """
+        CREATE TABLE groups (
+            id INTEGER PRIMARY KEY,
+            name VARCHAR(120) NOT NULL,
+            slug VARCHAR(64) NOT NULL UNIQUE,
+            token VARCHAR(64) NOT NULL UNIQUE,
+            password_hash VARCHAR(512)
+        );
+        CREATE TABLE players (
+            id INTEGER PRIMARY KEY,
+            name VARCHAR(80) NOT NULL,
+            handicap FLOAT NOT NULL,
+            group_id INTEGER NOT NULL
+        );
+        CREATE TABLE trips (
+            id INTEGER PRIMARY KEY,
+            group_id INTEGER NOT NULL,
+            name VARCHAR(120) NOT NULL,
+            destination_name VARCHAR(120) NOT NULL,
+            yr_location_id VARCHAR(40),
+            local_rules TEXT NOT NULL DEFAULT '',
+            created_at DATETIME
+        );
+        CREATE TABLE trip_players (
+            id INTEGER PRIMARY KEY,
+            trip_id INTEGER NOT NULL,
+            player_id INTEGER NOT NULL,
+            handicap FLOAT NOT NULL,
+            finale_bonus INTEGER
+        );
+        CREATE TABLE golf_courses (
+            id INTEGER PRIMARY KEY,
+            name VARCHAR(100) NOT NULL,
+            facility VARCHAR(120) NOT NULL,
+            hole_count INTEGER,
+            created_at DATETIME
+        );
+        CREATE TABLE course_tees (
+            id INTEGER PRIMARY KEY,
+            course_id INTEGER NOT NULL,
+            name VARCHAR(50) NOT NULL,
+            gender VARCHAR(10) NOT NULL,
+            par INTEGER NOT NULL,
+            course_rating FLOAT NOT NULL,
+            slope_rating INTEGER NOT NULL,
+            created_at DATETIME
+        );
+        CREATE TABLE rounds (
+            id INTEGER PRIMARY KEY,
+            trip_id INTEGER NOT NULL,
+            course_id INTEGER NOT NULL,
+            tee_id INTEGER NOT NULL,
+            play_date DATE NOT NULL,
+            tee_time VARCHAR(5) NOT NULL,
+            pick_up VARCHAR(12),
+            kind VARCHAR(10) NOT NULL,
+            created_at DATETIME
+        );
+        CREATE TABLE round_scores (
+            id INTEGER PRIMARY KEY,
+            round_id INTEGER NOT NULL,
+            player_id INTEGER NOT NULL,
+            score INTEGER,
+            created_at DATETIME
+        );
+        INSERT INTO players (id, name, handicap, group_id)
+        VALUES (1, 'Ada', 12.4, 1);
+        INSERT INTO trips (id, group_id, name, destination_name, local_rules)
+        VALUES (1, 1, 'Høst', 'Lisboa', '');
+        INSERT INTO trip_players (id, trip_id, player_id, handicap)
+        VALUES (1, 1, 1, 99.0);
+        INSERT INTO golf_courses (id, name, facility) VALUES (1, 'Hills', 'Lisboa');
+        INSERT INTO course_tees (
+            id, course_id, name, gender, par, course_rating, slope_rating
+        ) VALUES (1, 1, 'Gul', 'Herre', 72, 71.2, 125);
+        INSERT INTO rounds (
+            id, trip_id, course_id, tee_id, play_date, tee_time, kind
+        ) VALUES (1, 1, 1, 1, '2026-10-01', '09:00', 'oom');
+        INSERT INTO round_scores (id, round_id, player_id, score)
+        VALUES (1, 1, 1, 36);
+        """
+    )
+    connection.execute(
+        "INSERT INTO groups (id, name, slug, token, password_hash) VALUES (?,?,?,?,?)",
+        (1, "Lisboa", "lisboa", "tok", password_hash),
+    )
+    connection.commit()
+    connection.close()
+    _use_database(path)
+    client = app.test_client()
+    enter_group(client, "/g/lisboa")
+    page = client.get("/g/lisboa/trips/1").get_data(as_text=True)
+    assert "12.4" in page
+    assert "99.0" not in page
+    with app.app_context():
+        cols = {
+            column["name"]
+            for column in inspect(db.session.get_bind()).get_columns("trip_players")
+        }
+        assert "handicap" not in cols
+        assert RoundScore.query.filter_by(player_id=1).one().score == 36
+
+
+def test_trip_flight_setup_generates_and_regenerates(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    lisboa = _open_group(client, "Lisboa")
+    names = [
+        ("Ada", "12.4"), ("Bo", "8"), ("Cia", "3"), ("Dag", "5"),
+        ("Eve", "10"), ("Finn", "14"), ("Guro", "7"), ("Heidi", "9"),
+    ]
+    for name, handicap in names:
+        assert client.post(
+            lisboa + "/players",
+            data={"name": name, "handicap": handicap},
+        ).status_code == 302
+    players = _players([name for name, _ in names])
+    trip = client.post(
+        lisboa + "/trips",
+        data={
+            "name": "Høst 2026",
+            "destination_name": "Lisboa",
+            "player_ids": [player.id for player in players.values()],
+        },
+    ).headers["Location"]
+    flights = trip + "/flights"
+    blank = client.get(flights)
+    assert blank.status_code == 200
+    assert "Flight-oppsett" in blank.get_data(as_text=True)
+    created = client.post(
+        flights,
+        data={"days": "4", "flight_size": "4", "action": "generate"},
+        follow_redirects=True,
+    )
+    body = created.get_data(as_text=True)
+    assert created.status_code == 200
+    assert "Møtematrise" in body
+    assert "par møtes aldri" in body
+    assert "1. Cia" in body
+    again = client.post(
+        flights,
+        data={
+            "days": "4",
+            "flight_size": "4",
+            "action": "regenerate",
+            "lock_0": "1",
+        },
+        follow_redirects=True,
+    )
+    assert again.status_code == 200
+    assert "låst" in again.get_data(as_text=True)
+    with app.app_context():
+        stored = Trip.query.filter_by(name="Høst 2026").one()
+        assert stored.flight_plan is not None

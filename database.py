@@ -107,6 +107,7 @@ class Trip(db.Model):
     destination_name = db.Column(db.String(120), nullable=False)
     yr_location_id = db.Column(db.String(40))
     local_rules = db.Column(db.Text, nullable=False, default="")
+    flight_plan = db.Column(db.Text)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     memberships = db.relationship(
         "TripPlayer",
@@ -130,7 +131,6 @@ class TripPlayer(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     trip_id = db.Column(db.Integer, db.ForeignKey("trips.id"), nullable=False)
     player_id = db.Column(db.Integer, db.ForeignKey("players.id"), nullable=False)
-    handicap = db.Column(db.Float, nullable=False)
     finale_bonus = db.Column(db.Integer)
     player = db.relationship(
         "Player",
