@@ -651,6 +651,61 @@ a.entity-row__main {
   color: var(--ink-soft);
 }
 
+.score-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+
+.field--score {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.15rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.field--score__main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.field--score label {
+  font-size: 1.02rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+
+.field--score .entity-row__meta {
+  margin: 0;
+}
+
+.input--score {
+  width: 3rem;
+  min-width: 3rem;
+  max-width: 3rem;
+  flex-shrink: 0;
+  padding: 0.45rem 0.3rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.input--score::-webkit-outer-spin-button,
+.input--score::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.input--score[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 .field__hint {
   margin: 0;
   font-size: 0.8rem;
