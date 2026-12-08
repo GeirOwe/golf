@@ -1,0 +1,17 @@
+feature id: hcp-tiebreak
+url: http://127.0.0.1:60913
+run_id: 20261208194032-7529
+
+Group HcpTie; players Ada (HCP 12.4), Bo (HCP 8.0); course Verify Hills; trip "Høst 2026" (Lisboa, both players); UI only.
+Score entry lists Ada first, then Bo (so the result order is not just input order).
+
+Tabell OOM (/g/hcptie/trips/1/oom), OOM round 2026-10-20, Ada=30, Bo=30:
+  Observed order: 1. Bo (total 30), 2. Ada (total 30)  -> lower HCP first on equal total: PASS
+  document.title: "Høst 2026"
+
+Finaleresultat (/g/hcptie/trips/1/finale/resultat), Finale 2026-10-21, Ada=31, Bo=30:
+  Observed: gold Bo bonus 4 + score 30 = 34; silver Ada bonus 3 + score 31 = 34
+  Bo before Ada on equal total 34 -> lower HCP first: PASS
+  document.title: "Høst 2026"
+
+Screenshots: oom-score-entry-hcp.png, oom-hcp-tiebreak.png, finale-score-entry-hcp.png, finale-hcp-tiebreak.png

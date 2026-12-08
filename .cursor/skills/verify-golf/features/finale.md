@@ -29,5 +29,6 @@ Preconditions:
 - Before a finale round exists, Finale says `Ingen finale ennå.` After the finale score is saved, the trip header link is `Finaleresultat`.
 - There is no home `Finale` link, no `Lagre score` button, and no `Nullstill finale`.
 - The form does not show a place or a total. Those are on Finaleresultat.
+- Equal totals rank by lowest handicap first. Same total and same handicap still share a place.
 - The score is a `round_scores` row. The bonus is `trip_players.finale_bonus`. There is no `finale_scores` table.
 - Do not submit `Slett tur`.

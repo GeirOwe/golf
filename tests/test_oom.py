@@ -63,39 +63,44 @@ def _course(name):
         return course.id, tee.id
 
 
-def test_oom_table_drops_zero_and_ranks_ties_by_name():
+def test_oom_table_drops_zero_and_ranks_ties_by_handicap():
     table = oom_table([
-        {"name": "Ada", "scores": [36, 0]},
-        {"name": "Bo", "scores": [30, None]},
-        {"name": "Cia", "scores": [30]},
-        {"name": "Nia", "scores": [0, None]},
+        {"name": "Ada", "handicap": 12.4, "scores": [36, 0]},
+        {"name": "Bo", "handicap": 8, "scores": [30, None]},
+        {"name": "Cia", "handicap": 3, "scores": [30]},
+        {"name": "Nia", "handicap": 5, "scores": [0, None]},
     ])
     by_name = {row["name"]: row for row in table}
-    assert [row["name"] for row in table] == ["Ada", "Bo", "Cia"]
+    assert [row["name"] for row in table] == ["Ada", "Cia", "Bo"]
     assert by_name["Ada"]["total"] == 36
     assert by_name["Ada"]["snitt"] == 36.0
     assert by_name["Ada"]["rank"] == 1
     assert by_name["Ada"]["bonus"] == 4
-    assert by_name["Bo"]["rank"] == 2
-    assert by_name["Bo"]["bonus"] == 3
-    assert by_name["Cia"]["rank"] == 3
-    assert by_name["Cia"]["bonus"] == 2
+    assert by_name["Cia"]["rank"] == 2
+    assert by_name["Cia"]["bonus"] == 3
+    assert by_name["Bo"]["rank"] == 3
+    assert by_name["Bo"]["bonus"] == 2
     assert "Nia" not in by_name
     tied = oom_table([
-        {"name": "Cia", "scores": [30]},
-        {"name": "Bo", "scores": [30]},
+        {"name": "Cia", "handicap": 12.4, "scores": [30]},
+        {"name": "Bo", "handicap": 8, "scores": [30]},
     ])
     assert [(row["name"], row["rank"]) for row in tied] == [("Bo", 1), ("Cia", 2)]
+    same_hcp = oom_table([
+        {"name": "Cia", "handicap": 8, "scores": [30]},
+        {"name": "Bo", "handicap": 8, "scores": [30]},
+    ])
+    assert [(row["name"], row["rank"]) for row in same_hcp] == [("Bo", 1), ("Cia", 2)]
 
     five = oom_table([
-        {"name": "Ada", "scores": [10]},
-        {"name": "Bo", "scores": [9]},
-        {"name": "Cia", "scores": [8]},
-        {"name": "Dag", "scores": [7]},
-        {"name": "Eli", "scores": [6]},
+        {"name": "Ada", "handicap": 1, "scores": [10]},
+        {"name": "Bo", "handicap": 2, "scores": [9]},
+        {"name": "Cia", "handicap": 3, "scores": [8]},
+        {"name": "Dag", "handicap": 4, "scores": [7]},
+        {"name": "Eli", "handicap": 5, "scores": [6]},
     ])
     assert [row["bonus"] for row in five] == [4, 3, 2, 1, 0]
-    two = oom_table([{"name": "Ada", "scores": [22, 20]}])
+    two = oom_table([{"name": "Ada", "handicap": 12.4, "scores": [22, 20]}])
     assert two[0]["total"] == 42
     assert two[0]["snitt"] == 21.0
 
