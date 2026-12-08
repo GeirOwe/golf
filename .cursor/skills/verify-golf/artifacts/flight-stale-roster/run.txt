@@ -1,0 +1,6 @@
+feature_id: flight-stale-roster
+url: http://127.0.0.1:34745
+proof:
+- ff-06-unlock-all.png — all day locks cleared in one save
+- ff-07-stale-roster.png — after removing Dag, utdatert banner, no 500, no matrix
+pytest: 90 passed

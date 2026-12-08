@@ -296,18 +296,35 @@ def generate_seed(trip_id: int, salt: int = 0) -> int:
     return (int(trip_id) * 1_000_003 + int(salt)) & 0x7FFFFFFF
 
 
+def schedule_player_ids(schedule: Sequence[Sequence[Sequence[int]]]) -> set[int]:
+    """Every player id that appears in a saved schedule."""
+    return {pid for day in schedule for flight in day for pid in flight}
+
+
+def roster_matches_schedule(
+    player_ids: Sequence[int],
+    schedule: Sequence[Sequence[Sequence[int]]],
+) -> bool:
+    """True when the schedule uses exactly the current trip roster."""
+    return schedule_player_ids(schedule) == set(player_ids)
+
+
 def annotate_schedule(
     schedule: Sequence[Sequence[Sequence[int]]],
     numbered: Sequence[dict],
 ) -> list[list[list[dict]]]:
-    """Attach number and name for display."""
+    """Attach number and name for display.
+
+    Callers must pass a schedule that matches the numbered roster.
+    Unknown ids are skipped so a stale plan cannot 500 the page.
+    """
     by_id = {row["id"]: row for row in numbered}
     annotated = []
     for day in schedule:
         day_rows = []
         for flight in day:
             members = sorted(
-                (by_id[pid] for pid in flight),
+                (by_id[pid] for pid in flight if pid in by_id),
                 key=lambda row: row["number"],
             )
             day_rows.append(

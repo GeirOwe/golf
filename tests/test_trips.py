@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 from datetime import date, timedelta
@@ -632,6 +633,7 @@ def test_trip_flight_setup_generates_and_regenerates(tmp_path):
             "days": "4",
             "flight_size": "4",
             "action": "regenerate",
+            "locks_submitted": "1",
             "lock_0": "1",
         },
         follow_redirects=True,
@@ -641,3 +643,171 @@ def test_trip_flight_setup_generates_and_regenerates(tmp_path):
     with app.app_context():
         stored = Trip.query.filter_by(name="Høst 2026").one()
         assert stored.flight_plan is not None
+
+
+def _flight_trip_with_plan(client, path, names):
+    for name, handicap in names:
+        assert client.post(
+            path + "/players",
+            data={"name": name, "handicap": handicap},
+        ).status_code == 302
+    players = _players([name for name, _ in names])
+    trip = client.post(
+        path + "/trips",
+        data={
+            "name": "Høst 2026",
+            "destination_name": "Lisboa",
+            "player_ids": [player.id for player in players.values()],
+        },
+    ).headers["Location"]
+    flights = trip + "/flights"
+    created = client.post(
+        flights,
+        data={"days": "2", "flight_size": "4", "action": "generate"},
+        follow_redirects=True,
+    )
+    assert created.status_code == 200
+    assert "Møtematrise" in created.get_data(as_text=True)
+    return trip, flights, players
+
+
+def test_flights_survive_player_leaving_trip(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    path = _open_group(client, "Lisboa")
+    trip, flights, players = _flight_trip_with_plan(
+        client,
+        path,
+        (("Ada", "12.4"), ("Bo", "8"), ("Cia", "3"), ("Dag", "5")),
+    )
+    assert client.post(f"{trip}/players/{players['Dag'].id}/delete").status_code == 302
+    page = client.get(flights)
+    body = page.get_data(as_text=True)
+    assert page.status_code == 200
+    assert "endret seg" in body.lower() or "utdatert" in body.lower() or "på nytt" in body
+    assert "Møtematrise" not in body
+    rebuilt = client.post(
+        flights,
+        data={"days": "2", "flight_size": "3", "action": "generate"},
+        follow_redirects=True,
+    )
+    assert rebuilt.status_code == 200
+    assert "Møtematrise" in rebuilt.get_data(as_text=True)
+
+
+def test_flights_survive_player_deleted_from_group(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    path = _open_group(client, "Lisboa")
+    trip, flights, players = _flight_trip_with_plan(
+        client,
+        path,
+        (("Ada", "12.4"), ("Bo", "8"), ("Cia", "3"), ("Dag", "5")),
+    )
+    assert client.post(f"{path}/players/{players['Bo'].id}/delete").status_code == 302
+    page = client.get(flights)
+    assert page.status_code == 200
+    body = page.get_data(as_text=True)
+    assert "Bo" not in body or "endret" in body.lower() or "på nytt" in body
+    assert page.status_code != 500
+
+
+def test_flights_mark_stale_when_player_joins(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    path = _open_group(client, "Lisboa")
+    trip, flights, players = _flight_trip_with_plan(
+        client,
+        path,
+        (("Ada", "12.4"), ("Bo", "8"), ("Cia", "3"), ("Dag", "5")),
+    )
+    assert client.post(path + "/players", data={"name": "Eve", "handicap": "10"}).status_code == 302
+    eve = _players(["Eve"])["Eve"]
+    assert client.post(f"{trip}/players/{eve.id}").status_code == 302
+    page = client.get(flights)
+    body = page.get_data(as_text=True)
+    assert page.status_code == 200
+    assert "Eve" in body
+    assert "endret seg" in body.lower() or "utdatert" in body.lower() or "på nytt" in body
+    assert "Møtematrise" not in body
+
+
+def test_flights_can_unlock_all_days(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    path = _open_group(client, "Lisboa")
+    trip, flights, players = _flight_trip_with_plan(
+        client,
+        path,
+        (("Ada", "12.4"), ("Bo", "8"), ("Cia", "3"), ("Dag", "5")),
+    )
+    locked = client.post(
+        flights,
+        data={
+            "days": "2",
+            "flight_size": "4",
+            "action": "generate",
+            "locks_submitted": "1",
+            "lock_0": "1",
+            "lock_1": "1",
+        },
+        follow_redirects=True,
+    )
+    locked_body = locked.get_data(as_text=True)
+    assert locked.status_code == 200
+    assert locked_body.count("låst") >= 2
+    unlocked = client.post(
+        flights,
+        data={
+            "days": "2",
+            "flight_size": "4",
+            "action": "generate",
+            "locks_submitted": "1",
+        },
+        follow_redirects=True,
+    )
+    unlocked_body = unlocked.get_data(as_text=True)
+    assert unlocked.status_code == 200
+    assert "låst" not in unlocked_body
+    with app.app_context():
+        plan = json.loads(Trip.query.filter_by(name="Høst 2026").one().flight_plan)
+        assert plan["locked"] == [False, False]
+
+
+def test_flights_stale_roster_with_locks_can_regenerate(tmp_path):
+    client = _client(tmp_path)
+    client.post("/start", data={"secret": "verify-secret"})
+    path = _open_group(client, "Lisboa")
+    trip, flights, players = _flight_trip_with_plan(
+        client,
+        path,
+        (("Ada", "12.4"), ("Bo", "8"), ("Cia", "3"), ("Dag", "5")),
+    )
+    client.post(
+        flights,
+        data={
+            "days": "2",
+            "flight_size": "4",
+            "action": "generate",
+            "locks_submitted": "1",
+            "lock_0": "1",
+            "lock_1": "1",
+        },
+        follow_redirects=True,
+    )
+    client.post(f"{trip}/players/{players['Dag'].id}/delete")
+    rebuilt = client.post(
+        flights,
+        data={
+            "days": "2",
+            "flight_size": "3",
+            "action": "generate",
+            "locks_submitted": "1",
+            "lock_0": "1",
+        },
+        follow_redirects=True,
+    )
+    assert rebuilt.status_code == 200
+    body = rebuilt.get_data(as_text=True)
+    assert "Møtematrise" in body
+    assert "Dag" not in body or "1. Cia" in body

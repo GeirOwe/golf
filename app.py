@@ -36,6 +36,7 @@ from flights import (
     meet_stats,
     number_players,
     optimize_schedule,
+    roster_matches_schedule,
 )
 from models import HandicapError, course_handicap
 from scoring import finale_table, oom_table
@@ -2110,19 +2111,30 @@ def _parse_flight_form(trip, regenerate):
         if fixed_size not in (2, 3, 4):
             return None, "Flightstørrelse må være 2, 3 eller 4."
     existing = _load_flight_plan(trip)
-    lock_posted = any(key.startswith("lock_") for key in request.form)
-    if lock_posted:
+    player_ids = [player["id"] for player in players]
+    plan_current = bool(
+        existing
+        and existing.get("schedule")
+        and roster_matches_schedule(player_ids, existing["schedule"])
+    )
+    # locks_submitted (or any lock_*) means the form owns lock state.
+    # Unlock-all sends locks_submitted with no lock_* boxes checked.
+    lock_form = (
+        request.form.get("locks_submitted") == "1"
+        or any(key.startswith("lock_") for key in request.form)
+    )
+    if lock_form:
         locked_flags = [
             request.form.get(f"lock_{index}") == "1" for index in range(days)
         ]
-    elif existing and existing.get("locked"):
+    elif existing and existing.get("locked") and plan_current:
         locked_flags = list(existing["locked"][:days])
         while len(locked_flags) < days:
             locked_flags.append(False)
     else:
         locked_flags = _played_day_indexes(trip, days)
     locked_days = [None] * days
-    if existing and existing.get("schedule"):
+    if plan_current and existing.get("schedule"):
         old = existing["schedule"]
         for index, flag in enumerate(locked_flags):
             if flag and index < len(old):
@@ -2135,7 +2147,7 @@ def _parse_flight_form(trip, regenerate):
     seed = generate_seed(trip.id, salt)
     try:
         schedule = optimize_schedule(
-            [player["id"] for player in players],
+            player_ids,
             days,
             fixed_size=fixed_size,
             seed=seed,
@@ -2158,28 +2170,33 @@ def _parse_flight_form(trip, regenerate):
 def _flight_view(trip, plan, error=None, form_days=None, form_size=""):
     players = _flight_player_rows(trip)
     numbered = number_players(players) if players else []
+    ids = [row["id"] for row in numbered]
     view = None
+    stale = False
     if plan and plan.get("schedule"):
-        ids = [row["id"] for row in numbered]
-        stats = meet_stats(plan["schedule"], ids)
-        annotated = annotate_schedule(plan["schedule"], numbered)
-        labels = [row["name"] for row in numbered]
-        view = {
-            "days": annotated,
-            "locked": plan.get("locked") or [False] * len(annotated),
-            "matrix": stats["matrix"],
-            "labels": labels,
-            "never_meet": stats["never_meet"],
-            "max_meets": stats["max_meets"],
-            "numbers": numbered,
-        }
         form_days = form_days if form_days is not None else plan.get("days")
         if form_size == "" and plan.get("fixed_size"):
             form_size = str(plan["fixed_size"])
+        if roster_matches_schedule(ids, plan["schedule"]):
+            stats = meet_stats(plan["schedule"], ids)
+            annotated = annotate_schedule(plan["schedule"], numbered)
+            labels = [row["name"] for row in numbered]
+            view = {
+                "days": annotated,
+                "locked": plan.get("locked") or [False] * len(annotated),
+                "matrix": stats["matrix"],
+                "labels": labels,
+                "never_meet": stats["never_meet"],
+                "max_meets": stats["max_meets"],
+                "numbers": numbered,
+            }
+        else:
+            stale = True
     if form_days is None:
         form_days = _default_flight_days(trip)
     return {
         "view": view,
+        "stale": stale,
         "error": error,
         "form_days": form_days,
         "form_size": form_size,

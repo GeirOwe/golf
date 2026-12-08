@@ -13,6 +13,15 @@
     <p>Nummer 1 er laveste handicap fra spillerlisten. Stablefordpoeng endres ikke.</p>
   </div>
 
+  {% if stale %}
+  <div class="band">
+    <div class="section__head">
+      <h2>Oppsettet er utdatert</h2>
+      <p class="field__error" role="status">Spillere på turen har endret seg. Generer oppsettet på nytt.</p>
+    </div>
+  </div>
+  {% endif %}
+
   <form class="form band" method="post" action="{{ url_for('trip_flights', token=group.slug, trip_id=trip.id) }}">
     {% include "_csrf.html" %}
     <div class="field">
@@ -29,6 +38,7 @@
       </select>
     </div>
     {% if view %}
+    <input type="hidden" name="locks_submitted" value="1">
     <div class="field">
       <span class="field-label">Lås spilte dager</span>
       <ul class="check-list">
