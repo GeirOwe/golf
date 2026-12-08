@@ -1766,6 +1766,7 @@ def _trip_oom(trip):
         entries.append({
             "name": membership.player.name,
             "player_id": membership.player_id,
+            "handicap": membership.player.handicap,
             "scores": [scores.get(membership.player_id) for scores in found],
         })
     return rounds, oom_table(entries)
@@ -1980,6 +1981,7 @@ def _finale_view(trip, posted):
                 score = None
         entries.append({
             "name": player.name,
+            "handicap": player.handicap,
             "score": score,
             "bonus": bonuses.get(player.id, 0),
         })

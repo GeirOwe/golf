@@ -74,19 +74,24 @@ def _round_fields(course_id, tee_id, kind):
     }
 
 
-def test_finale_table_shares_a_place_and_adds_the_bonus():
+def test_finale_table_breaks_ties_by_handicap_and_adds_the_bonus():
     table = finale_table([
-        {"name": "Cia", "score": 20, "bonus": 0},
-        {"name": "Bo", "score": 30, "bonus": 4},
-        {"name": "Ada", "score": 30, "bonus": 4},
-        {"name": "Dag", "score": None, "bonus": 2},
+        {"name": "Cia", "handicap": 3, "score": 20, "bonus": 0},
+        {"name": "Bo", "handicap": 8, "score": 30, "bonus": 4},
+        {"name": "Ada", "handicap": 12.4, "score": 30, "bonus": 4},
+        {"name": "Dag", "handicap": 5, "score": None, "bonus": 2},
     ])
     assert [(row["name"], row["total"], row["place"]) for row in table] == [
-        ("Ada", 34, 1),
         ("Bo", 34, 1),
-        ("Cia", 20, 2),
+        ("Ada", 34, 2),
+        ("Cia", 20, 3),
         ("Dag", 2, None),
     ]
+    shared = finale_table([
+        {"name": "Cia", "handicap": 8, "score": 30, "bonus": 4},
+        {"name": "Bo", "handicap": 8, "score": 30, "bonus": 4},
+    ])
+    assert [(row["name"], row["place"]) for row in shared] == [("Bo", 1), ("Cia", 1)]
 
 
 def test_finale_bonus_locks_and_the_finale_round_stays_out_of_oom(tmp_path):
@@ -232,10 +237,14 @@ def test_finale_bonus_locks_and_the_finale_round_stays_out_of_oom(tmp_path):
         },
     )
     placed = client.get(trip + "/finale/resultat").get_data(as_text=True)
-    assert placed.count('aria-label="1. plass"') == 2
+    # Ada 12.4 + bonus 4 = 34, Bo 8 + score 34 = 34 → Bo wins on lower HCP
+    assert placed.index("Bo") < placed.index("Ada")
+    assert placed.count('aria-label="1. plass"') == 1
     assert 'aria-label="2. plass"' in placed
+    assert 'aria-label="3. plass"' in placed
     assert "🥇" in placed
     assert "🥈" in placed
+    assert "🥉" in placed
 
     joined = client.post(f"{trip}/players/{players['Dag']}")
     assert joined.status_code == 302
