@@ -1,4 +1,4 @@
-# Lisboa Høst
+# Golf by Owen Labs
 
 Flask-app for golfturneringen Lisboa Høst. En arrangør oppretter grupper. Hver gruppe har spillere, turer, runder og finale. Baner er felles for alle.
 
