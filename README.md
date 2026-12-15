@@ -11,8 +11,8 @@ Kjører på [Render](https://golf-app-w497.onrender.com).
 - Turer med destinasjon, lokale regler og yr-sted. En spiller som forlater turen mister scorene sine fra den turen.
 - Runder med bane, dato, tee time og henting. Datoer vises på norsk, for eksempel `Mandag 10.03`.
 - Scoreregistrering per runde. Én score per spiller per runde.
-- Tabell OOM. Summerer scorer over 0, regner snitt av de samme scorene, og sorterer på total.
-- Finale. OOM-plass 1–4 gir bonus 4, 3, 2 og 1. Bonusen følger live OOM til finalescorer lagres, og låses deretter. Den låses også opp igjen når finalescorene tømmes, eller når runden ikke lenger er finale. Total er finalescore pluss bonus.
+- Tabell OOM. Summerer scorer over 0 fra OOM-runder, regner snitt av de samme scorene, og sorterer på total, deretter lavest handicap, deretter navn. Lik total deler ikke plass.
+- Finale. OOM-plass 1–4 gir bonus 4, 3, 2 og 1. Bonusen følger live OOM til finalescorer lagres, og låses deretter. Den låses også opp igjen når finalescorene tømmes, eller når runden ikke lenger er finale. Total er finalescore pluss bonus. Lik total rangeres etter lavest handicap. Lik total og likt handicap deler plass.
 - Baner med anlegg og tee (Herre eller Dame, par, course rating, slope). Alle kan opprette og endre baner på `/baner`.
 - Mottatte slag etter WHS (se `models.course_handicap`). Uten en gruppe vises ingen spillere.
 - `/health` svarer `{"status":"ok"}` uten å bruke databasen.
