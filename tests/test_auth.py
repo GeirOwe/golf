@@ -1,3 +1,4 @@
+import logging
 import os
 import tempfile
 from pathlib import Path
@@ -280,6 +281,7 @@ def test_repeated_login_and_drift_tries_are_rejected(tmp_path, monkeypatch):
         assert bad.status_code == 200
     blocked = client.post("/inn", data={"group": "fjord", "password": "feil"})
     assert blocked.status_code == 429
+    assert blocked.headers["Retry-After"] == "600"
     blocked_body = blocked.get_data(as_text=True)
     assert "For mange forsøk. Vent og prøv igjen." in blocked_body
     assert "Fjord" not in blocked_body
@@ -294,6 +296,7 @@ def test_repeated_login_and_drift_tries_are_rejected(tmp_path, monkeypatch):
         assert "Fjord" not in missed.get_data(as_text=True)
     sixth = other.post("/drift", data={"secret": "feil"})
     assert sixth.status_code == 429
+    assert sixth.headers["Retry-After"] == "600"
     sixth_body = sixth.get_data(as_text=True)
     assert "For mange forsøk. Vent og prøv igjen." in sixth_body
     assert "Fjord" not in sixth_body
@@ -387,6 +390,7 @@ def test_course_post_limit_follows_the_client_address(tmp_path, monkeypatch):
     assert second.status_code != 429
     third = client.post("/baner", headers=locked)
     assert third.status_code == 429
+    assert third.headers["Retry-After"] == "600"
     assert "For mange forsøk. Vent og prøv igjen." in third.get_data(as_text=True)
     other = client.post("/baner", headers={"X-Forwarded-For": "203.0.113.9"})
     assert other.status_code != 429
@@ -480,3 +484,107 @@ def test_organizer_still_uses_the_secret(tmp_path):
     assert "Feil kode." in missed_body
     assert "Fjord" not in missed_body
     assert "Opprett gruppe" not in missed_body
+    accented = app.test_client().post("/drift", data={"secret": "blåbær"})
+    assert accented.status_code == 200
+    assert "Feil kode." in accented.get_data(as_text=True)
+
+
+def _group_id(name):
+    from database import Group
+
+    with app.app_context():
+        return Group.query.filter_by(name=name).one().id
+
+
+def test_drift_is_closed_without_admin_secret(tmp_path, monkeypatch):
+    client = _client(tmp_path)
+    assert client.post("/drift", data={"secret": "verify-secret"}).status_code == 200
+    for value in ("", "   ", None):
+        if value is None:
+            monkeypatch.delenv("ADMIN_SECRET")
+        else:
+            monkeypatch.setenv("ADMIN_SECRET", value)
+        page = client.get("/drift")
+        assert page.status_code == 503
+        assert "Kode" not in page.get_data(as_text=True)
+        assert page.headers["Cache-Control"] == "no-store"
+        assert client.post("/drift", data={"secret": ""}).status_code == 503
+        assert client.post("/drift", data={"secret": "verify-secret"}).status_code == 503
+        created = client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"})
+        assert created.status_code == 503
+    monkeypatch.setenv("ADMIN_SECRET", "verify-secret")
+    page = client.get("/drift").get_data(as_text=True)
+    assert "Opprett gruppe" in page
+    assert "Fjord" not in page
+
+
+def test_drift_pages_are_not_indexed_or_cached(tmp_path, monkeypatch):
+    monkeypatch.setitem(app.config, "RATE_LIMIT_DRIFT", 1)
+    client = _client(tmp_path)
+    responses = [client.get("/drift")]
+    responses.append(client.post("/drift", data={"secret": "verify-secret"}))
+    responses.append(client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"}))
+    responses.append(client.get("/drift"))
+    other = app.test_client()
+    responses.append(other.post("/drift", data={"secret": "feil"}))
+    responses.append(other.post("/drift", data={"secret": "feil"}))
+    assert [response.status_code for response in responses] == [200, 200, 302, 200, 200, 429]
+    for response in responses:
+        assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
+        assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_drift_logs_failures_and_actions_without_secrets(tmp_path, caplog):
+    caplog.set_level(logging.INFO, logger=app.logger.name)
+    client = _client(tmp_path)
+    forwarded = {"X-Forwarded-For": "203.0.113.7"}
+    client.post("/drift", data={"secret": "feil-kode"}, headers=forwarded)
+    client.post("/drift", data={"secret": "verify-secret"}, headers=forwarded)
+    client.post("/drift/groups", data={"name": "Fjord", "password": "hemmelig"}, headers=forwarded)
+    group_id = _group_id("Fjord")
+    client.post(
+        f"/drift/groups/{group_id}/passord",
+        data={"password": "nytt-passord"},
+        headers=forwarded,
+    )
+    client.post(f"/drift/groups/{group_id}/delete", data={"name": "Fjord"}, headers=forwarded)
+    cookie = client.get_cookie("session").value
+    records = [record for record in caplog.records if record.name == app.logger.name]
+    messages = [record.getMessage() for record in records]
+    assert any(
+        record.levelno == logging.WARNING and "203.0.113.7" in record.getMessage()
+        for record in records
+    )
+    for action in ("create", "password", "delete"):
+        assert any(
+            action in message and f"group_id={group_id}" in message and "203.0.113.7" in message
+            for message in messages
+        ), action
+    logged = "\n".join(messages)
+    for secret in ("verify-secret", "feil-kode", "hemmelig", "nytt-passord", cookie):
+        assert secret not in logged
+
+
+def test_start_is_gone_without_a_redirect(tmp_path):
+    client = _client(tmp_path)
+    client.post("/drift", data={"secret": "verify-secret"})
+    client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"})
+    group_id = _group_id("Fjord")
+    calls = (
+        ("get", "/start", None),
+        ("get", "/start/", None),
+        ("post", "/start", {"secret": "verify-secret"}),
+        ("get", "/start/groups", None),
+        ("post", "/start/groups", {"name": "Algarve", "password": "gruppa"}),
+        ("post", f"/start/groups/{group_id}/passord", {"password": "nytt"}),
+        ("post", f"/start/groups/{group_id}/delete", {"name": "Fjord"}),
+    )
+    for method, path, data in calls:
+        response = getattr(client, method)(path, data=data)
+        assert response.status_code == 404, path
+        assert "Location" not in response.headers, path
+    assert app.test_client().get("/start").status_code == 404
+    page = client.get("/drift").get_data(as_text=True)
+    assert "Fjord" in page
+    assert "Algarve" not in page
+    enter_group(client, "/g/fjord")

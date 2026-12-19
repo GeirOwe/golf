@@ -54,7 +54,9 @@ Tabellene opprettes ved første vanlige sideforespørsel. `/health` gjør det ik
 
 Åpne `/drift` og skriv `ADMIN_SECRET` for å opprette en gruppe. Gruppen krever et passord. Du logger inn på forsiden med gruppenavn og passord. Forsiden har ikke et felt for en innlimt lenke. `/drift` viser ikke tokenet. Arrangøren sletter en gruppe fra `/drift` ved å skrive gruppenavnet.
 
-POST-skjemaene sender et CSRF-token. For mange forsøk på innlogging og på `/drift` blir avvist. `/baner` er åpen for alle, og POST mot `/baner` stopper etter for mange forsøk.
+Uten `ADMIN_SECRET` svarer hele `/drift` med 503. `/start` finnes ikke lenger og svarer 404 uten videresending. `/drift` sender `X-Robots-Tag: noindex, nofollow` og `Cache-Control: no-store`. Mislykkede innlogginger og endringer på `/drift` logges med IP-adresse, aldri med kode, passord eller cookies.
+
+POST-skjemaene sender et CSRF-token. For mange forsøk på innlogging og på `/drift` blir avvist med 429 og `Retry-After`. `/baner` er åpen for alle, og POST mot `/baner` stopper etter for mange forsøk.
 
 ## Produksjon
 
@@ -96,7 +98,7 @@ golf/
 | Sti | Merknad |
 | --- | --- |
 | `/` | Innlogging med gruppenavn og passord |
-| `/drift` | Arrangør. Krever `ADMIN_SECRET`. Viser ikke tokenet. Sletting krever gruppenavnet |
+| `/drift` | Arrangør. Krever `ADMIN_SECRET`, ellers 503. Viser ikke tokenet. Sletting krever gruppenavnet |
 | `/g/<slug>` | Gruppen. Uten sesjon kommer du til innlogging. `/g/<token>` åpner en gruppe uten passord |
 | `/baner` | Felles baner. Åpen for alle. POST er begrenset |
 | `/health` | Ingen database |
