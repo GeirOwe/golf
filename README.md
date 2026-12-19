@@ -35,7 +35,7 @@ Lag en `.env` i rotmappa. Filen er gitignorert.
 DATABASE_URL=postgresql://user:password@host/neondb?sslmode=require
 FLASK_ENV=development
 FLASK_SECRET_KEY=a-long-random-string
-ORGANIZER_SECRET=koden-du-skriver-pa-start
+ADMIN_SECRET=koden-du-skriver-pa-drift
 ```
 
 Produksjonsdatabasen ligger på Neon. For en lokal, tom database kan du bruke SQLite:
@@ -52,9 +52,11 @@ flask --app app run
 
 Tabellene opprettes ved første vanlige sideforespørsel. `/health` gjør det ikke.
 
-Åpne `/start` og skriv `ORGANIZER_SECRET` for å opprette en gruppe. Gruppen krever et passord. Du logger inn på forsiden med gruppenavn og passord. Forsiden har ikke et felt for en innlimt lenke. `/start` viser ikke tokenet. Arrangøren sletter en gruppe fra `/start` ved å skrive gruppenavnet.
+Åpne `/drift` og skriv `ADMIN_SECRET` for å opprette en gruppe. Gruppen krever et passord. Du logger inn på forsiden med gruppenavn og passord. Forsiden har ikke et felt for en innlimt lenke. `/drift` viser ikke tokenet. Arrangøren sletter en gruppe fra `/drift` ved å skrive gruppenavnet.
 
-POST-skjemaene sender et CSRF-token. For mange forsøk på innlogging og på `/start` blir avvist. `/baner` er åpen for alle, og POST mot `/baner` stopper etter for mange forsøk.
+Uten `ADMIN_SECRET` svarer hele `/drift` med 503. `/start` finnes ikke lenger og svarer 404 uten videresending. `/drift` sender `X-Robots-Tag: noindex, nofollow` og `Cache-Control: no-store`. Mislykkede innlogginger og endringer på `/drift` logges med IP-adresse, aldri med kode, passord eller cookies.
+
+POST-skjemaene sender et CSRF-token. For mange forsøk på innlogging og på `/drift` blir avvist med 429 og `Retry-After`. `/baner` er åpen for alle, og POST mot `/baner` stopper etter for mange forsøk.
 
 ## Produksjon
 
@@ -64,7 +66,7 @@ POST-skjemaene sender et CSRF-token. For mange forsøk på innlogging og på `/s
 gunicorn -c gunicorn.conf.py app:app
 ```
 
-Sett `DATABASE_URL`, `FLASK_SECRET_KEY` og `ORGANIZER_SECRET` i Render. `FLASK_SECRET_KEY` er en lang tilfeldig streng som signerer sesjonen. `ORGANIZER_SECRET` er koden du skriver på `/start`. En `postgres://`-adresse skrives om til `postgresql://` ved oppstart. Mot Neon brukes pooler-tilkoblingen (`-pooler`) med `NullPool`; ellers en liten connection pool med `pool_pre_ping`.
+Sett `DATABASE_URL`, `FLASK_SECRET_KEY` og `ADMIN_SECRET` i Render. `FLASK_SECRET_KEY` er en lang tilfeldig streng som signerer sesjonen. `ADMIN_SECRET` er koden du skriver på `/drift`. Appen leser ikke `ORGANIZER_SECRET` lenger. En `postgres://`-adresse skrives om til `postgresql://` ved oppstart. Mot Neon brukes pooler-tilkoblingen (`-pooler`) med `NullPool`; ellers en liten connection pool med `pool_pre_ping`.
 
 Sesjonskaken er `Secure` når databasen er Postgres. Lokal kjøring mot SQLite, også med `FLASK_ENV=production`, lar kaken virke over `http://127.0.0.1`.
 
@@ -96,7 +98,7 @@ golf/
 | Sti | Merknad |
 | --- | --- |
 | `/` | Innlogging med gruppenavn og passord |
-| `/start` | Arrangør. Krever `ORGANIZER_SECRET`. Viser ikke tokenet. Sletting krever gruppenavnet |
+| `/drift` | Arrangør. Krever `ADMIN_SECRET`, ellers 503. Viser ikke tokenet. Sletting krever gruppenavnet |
 | `/g/<slug>` | Gruppen. Uten sesjon kommer du til innlogging. `/g/<token>` åpner en gruppe uten passord |
 | `/baner` | Felles baner. Åpen for alle. POST er begrenset |
 | `/health` | Ingen database |

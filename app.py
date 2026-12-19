@@ -1,5 +1,6 @@
 import hmac
 import json
+import logging
 import os
 import re
 import unicodedata
@@ -43,7 +44,7 @@ from scoring import finale_table, oom_table
 
 _DUMMY_PASSWORD_HASH = generate_password_hash("not-a-group-password")
 RATE_LIMIT_LOGIN = 5
-RATE_LIMIT_START = 5
+RATE_LIMIT_DRIFT = 5
 RATE_LIMIT_BANER = 100
 RATE_LIMIT_WINDOW = 600
 
@@ -652,10 +653,11 @@ def create_app():
     if secret_key:
         app.config["SECRET_KEY"] = secret_key
     app.config["RATE_LIMIT_LOGIN"] = RATE_LIMIT_LOGIN
-    app.config["RATE_LIMIT_START"] = RATE_LIMIT_START
+    app.config["RATE_LIMIT_DRIFT"] = RATE_LIMIT_DRIFT
     app.config["RATE_LIMIT_BANER"] = RATE_LIMIT_BANER
     app.config["RATE_LIMIT_WINDOW"] = RATE_LIMIT_WINDOW
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
+    app.logger.setLevel(logging.INFO)
     return app
 
 app = create_app()
@@ -1015,7 +1017,7 @@ def _too_many():
     return render_template(
         "notice.html",
         message="For mange forsøk. Vent og prøv igjen.",
-    ), 429
+    ), 429, {"Retry-After": str(app.config["RATE_LIMIT_WINDOW"])}
 
 
 @app.route("/inn", methods=["POST"])
@@ -1045,36 +1047,67 @@ def _organizer_open():
     return session.get("organizer") is True
 
 
+def _admin_secret():
+    return (os.environ.get("ADMIN_SECRET") or "").strip()
+
+
 def _secret_matches(posted):
-    expected = os.environ.get("ORGANIZER_SECRET") or ""
+    expected = _admin_secret()
     if not expected or not posted:
         return False
-    return hmac.compare_digest(posted, expected)
+    return hmac.compare_digest(posted.encode(), expected.encode())
 
 
-@app.route("/start", methods=["GET", "POST"])
-def start():
-    if request.method == "POST" and _attempt_at_limit(
-        _rate_key("start"), app.config["RATE_LIMIT_START"]
-    ):
-        return _too_many()
-    if request.method == "POST" and not _secret_matches(request.form.get("secret") or ""):
-        _bump_attempts(_rate_key("start"))
-        return render_template("organizer.html", organizer=False, rejected=True)
+def _is_drift_path():
+    return request.path == "/drift" or request.path.startswith("/drift/")
+
+
+def _log_drift_action(action, group_id, name):
+    app.logger.info(
+        "drift %s group_id=%s name=%r ip=%s", action, group_id, name, _remote_addr()
+    )
+
+
+@app.before_request
+def close_drift_without_secret():
+    if not _is_drift_path() or _admin_secret():
+        return None
+    app.logger.warning("drift closed: ADMIN_SECRET is not set ip=%s", _remote_addr())
+    return render_template("notice.html", message="Drift er ikke tilgjengelig."), 503
+
+
+@app.after_request
+def keep_drift_private(response):
+    if _is_drift_path():
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/drift", methods=["GET", "POST"])
+def drift():
     if request.method == "POST":
-        _clear_attempts(_rate_key("start"))
+        key = _rate_key("drift")
+        if _attempt_at_limit(key, app.config["RATE_LIMIT_DRIFT"]):
+            app.logger.warning("drift login blocked ip=%s", _remote_addr())
+            return _too_many()
+        if not _secret_matches(request.form.get("secret") or ""):
+            _bump_attempts(key)
+            app.logger.warning("drift login failed ip=%s", _remote_addr())
+            return render_template("organizer.html", organizer=False, rejected=True)
+        _clear_attempts(key)
         session["organizer"] = True
+        app.logger.info("drift login ip=%s", _remote_addr())
     if not _organizer_open():
         return render_template("organizer.html", organizer=False, rejected=False)
-    groups = Group.query.order_by(Group.id.asc()).all()
-    return render_template("organizer.html", organizer=True, groups=groups)
+    return render_template("organizer.html", organizer=True, groups=_organizer_groups())
 
 
 def _organizer_groups():
     return Group.query.order_by(Group.id.asc()).all()
 
 
-@app.route("/start/groups", methods=["POST"])
+@app.route("/drift/groups", methods=["POST"])
 def create_group():
     if not _organizer_open():
         return render_template("organizer.html", organizer=False, rejected=False)
@@ -1098,10 +1131,11 @@ def create_group():
 
     if not _commit_slug_attempt(prepare):
         abort(500)
+    _log_drift_action("create", saved["group"].id, name)
     return redirect(url_for("show_group", token=saved["group"].slug))
 
 
-@app.route("/start/groups/<int:group_id>/passord", methods=["POST"])
+@app.route("/drift/groups/<int:group_id>/passord", methods=["POST"])
 def set_organizer_password(group_id):
     if not _organizer_open():
         return render_template("organizer.html", organizer=False, rejected=False)
@@ -1119,7 +1153,8 @@ def set_organizer_password(group_id):
         )
     group.password_hash = password_hash
     db.session.commit()
-    return redirect(url_for("start"))
+    _log_drift_action("password", group.id, group.name)
+    return redirect(url_for("drift"))
 
 
 def _delete_group(group):
@@ -1146,7 +1181,7 @@ def _delete_group(group):
     db.session.commit()
 
 
-@app.route("/start/groups/<int:group_id>/delete", methods=["POST"])
+@app.route("/drift/groups/<int:group_id>/delete", methods=["POST"])
 def delete_group(group_id):
     if not _organizer_open():
         return render_template("organizer.html", organizer=False, rejected=False)
@@ -1163,7 +1198,8 @@ def delete_group(group_id):
             delete_group_id=group.id,
         )
     _delete_group(group)
-    return redirect(url_for("start"))
+    _log_drift_action("delete", group_id, typed)
+    return redirect(url_for("drift"))
 
 
 @app.route("/g/<token>/navn", methods=["GET", "POST"])

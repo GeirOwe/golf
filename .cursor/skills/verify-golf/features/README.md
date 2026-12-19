@@ -44,7 +44,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
-- [Open or create a group](./open-group.md) covers the home link gate and creating a group at `/start`.
+- [Open or create a group](./open-group.md) covers the home link gate and creating a group at `/drift`.
 - [Rename a group](./rename-group.md) covers the new name and the new short address.
 - [Register a player](./register-player.md) covers adding a player to a group and changing the handicap.
 - [Add a trip](./add-trip.md) covers creating a trip for the checked players.

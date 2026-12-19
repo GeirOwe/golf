@@ -1,0 +1,11 @@
+[2026-12-19 09:17:04,855] WARNING in app: drift login failed ip=203.0.113.5
+[2026-12-19 09:17:04,946] WARNING in app: drift login failed ip=203.0.113.5
+[2026-12-19 09:17:04,964] WARNING in app: drift login failed ip=203.0.113.5
+[2026-12-19 09:17:04,970] WARNING in app: drift login failed ip=203.0.113.5
+[2026-12-19 09:17:04,974] WARNING in app: drift login failed ip=203.0.113.5
+[2026-12-19 09:17:04,978] WARNING in app: drift login blocked ip=203.0.113.5
+[2026-12-19 09:17:05,012] WARNING in app: drift login failed ip=198.51.100.20
+[2026-12-19 09:17:05,016] INFO in app: drift login ip=198.51.100.20
+[2026-12-19 09:17:05,116] INFO in app: drift create group_id=1 name='PgFjord' ip=198.51.100.20
+[2026-12-19 09:17:05,217] INFO in app: drift password group_id=1 name='PgFjord' ip=198.51.100.20
+[2026-12-19 09:17:05,432] INFO in app: drift delete group_id=1 name='PgFjord' ip=198.51.100.20

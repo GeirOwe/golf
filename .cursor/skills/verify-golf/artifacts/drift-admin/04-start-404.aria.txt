@@ -1,0 +1,10 @@
+- banner:
+  - link "Fore":
+    - /url: /
+- main:
+  - heading "Fore!" [level=1]
+  - paragraph: Du er out of bounds - siden du leter etter finnes ikke.
+  - link "Tilbake til Hjem":
+    - /url: /
+- contentinfo:
+  - paragraph: Golf - et Owen Labs produkt

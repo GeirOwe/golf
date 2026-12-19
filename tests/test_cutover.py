@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, text
 
 os.environ["FLASK_ENV"] = "production"
 os.environ["FLASK_SKIP_DOTENV"] = "1"
-os.environ["ORGANIZER_SECRET"] = "verify-secret"
+os.environ["ADMIN_SECRET"] = "verify-secret"
 os.environ["FLASK_SECRET_KEY"] = "verify-flask-secret"
 _DB_PATH = Path(tempfile.mkdtemp(prefix="golf-cutover-")) / "golf.db"
 os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
@@ -194,8 +194,8 @@ def test_script_refuses_a_database_that_is_already_new(tmp_path):
 def test_gate_lists_no_group_names_and_drops_a_pasted_link(tmp_path):
     _use_database(tmp_path / "golf.db")
     client = app.test_client()
-    client.post("/start", data={"secret": "verify-secret"})
-    opened = client.post("/start/groups", data={"name": "Lisboa", "password": "gruppa"})
+    client.post("/drift", data={"secret": "verify-secret"})
+    opened = client.post("/drift/groups", data={"name": "Lisboa", "password": "gruppa"})
     assert opened.status_code == 302
     group_path = opened.headers["Location"]
     home = client.get("/")

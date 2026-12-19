@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 
 os.environ["FLASK_ENV"] = "production"
 os.environ["FLASK_SKIP_DOTENV"] = "1"
-os.environ["ORGANIZER_SECRET"] = "verify-secret"
+os.environ["ADMIN_SECRET"] = "verify-secret"
 os.environ["FLASK_SECRET_KEY"] = "verify-flask-secret"
 _DB_PATH = Path(tempfile.mkdtemp(prefix="golf-shell-")) / "golf.db"
 os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
@@ -36,12 +36,12 @@ def _client(tmp_path):
 
 def test_token_lookup_hides_the_other_group(tmp_path):
     client = _client(tmp_path)
-    opened = client.post("/start", data={"secret": "verify-secret"})
+    opened = client.post("/drift", data={"secret": "verify-secret"})
     assert opened.status_code == 200
     assert "Fjord" not in opened.get_data(as_text=True)
 
-    first = client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
-    second = client.post("/start/groups", data={"name": "Algarve", "password": "gruppa"})
+    first = client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"})
+    second = client.post("/drift/groups", data={"name": "Algarve", "password": "gruppa"})
     assert first.status_code == 302
     assert first.headers["Location"] == "/g/fjord"
     assert second.headers["Location"] == "/g/algarve"
@@ -78,11 +78,11 @@ def test_token_lookup_hides_the_other_group(tmp_path):
 
 def test_wrong_secret_hides_group_names(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
-    client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    client.post("/drift", data={"secret": "verify-secret"})
+    client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"})
 
     other = app.test_client()
-    missed = other.post("/start", data={"secret": "wrong-secret"})
+    missed = other.post("/drift", data={"secret": "wrong-secret"})
     missed_body = missed.get_data(as_text=True)
     assert missed.status_code == 200
     assert "Fjord" not in missed_body
@@ -90,18 +90,18 @@ def test_wrong_secret_hides_group_names(tmp_path):
     assert '<a class="brand" href="/">Fore</a>' in missed_body
     assert "Feil kode." in missed_body
 
-    kept = client.get("/start")
+    kept = client.get("/drift")
     assert "Fjord" in kept.get_data(as_text=True)
 
-    blocked = other.post("/start/groups", data={"name": "Algarve", "password": "gruppa"})
+    blocked = other.post("/drift/groups", data={"name": "Algarve", "password": "gruppa"})
     assert "Algarve" not in blocked.get_data(as_text=True)
-    assert "Algarve" not in client.get("/start").get_data(as_text=True)
+    assert "Algarve" not in client.get("/drift").get_data(as_text=True)
 
 
 def test_home_is_the_login_form(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
-    client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    client.post("/drift", data={"secret": "verify-secret"})
+    client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"})
     home = client.get("/")
     body = home.get_data(as_text=True)
     assert home.status_code == 200
@@ -115,12 +115,12 @@ def test_home_is_the_login_form(tmp_path):
 
 def test_rename_keeps_the_link_and_the_other_group(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
-    created = client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    client.post("/drift", data={"secret": "verify-secret"})
+    created = client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"})
     path = created.headers["Location"]
     enter_group(client, path)
     algarve = client.post(
-        "/start/groups", data={"name": "Algarve", "password": "gruppa"}
+        "/drift/groups", data={"name": "Algarve", "password": "gruppa"}
     ).headers["Location"]
 
     form = client.get(path + "/navn")
@@ -146,9 +146,9 @@ def test_rename_keeps_the_link_and_the_other_group(tmp_path):
     assert "<title>Kyst</title>" in body
     assert '<a class="brand" href="/">Kyst</a>' in body
     assert "Fjord" not in body
-    start = client.get("/start").get_data(as_text=True)
-    assert "Kyst" in start
-    assert "Fjord" not in start
+    drift = client.get("/drift").get_data(as_text=True)
+    assert "Kyst" in drift
+    assert "Fjord" not in drift
     enter_group(client, algarve)
     assert "Kyst" not in client.get(algarve).get_data(as_text=True)
     assert client.get("/g/not-a-real-token/navn").status_code == 404
@@ -165,7 +165,7 @@ def test_group_create_retries_when_the_slug_insert_collides(tmp_path, monkeypatc
     from sqlalchemy.exc import IntegrityError
 
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     original = db.session.commit
     state = {"hits": 0}
 
@@ -176,7 +176,7 @@ def test_group_create_retries_when_the_slug_insert_collides(tmp_path, monkeypatc
         return original()
 
     monkeypatch.setattr(db.session, "commit", commit)
-    created = client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    created = client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"})
     assert created.status_code == 302
     assert created.headers["Location"] == "/g/fjord"
     assert state["hits"] == 2
@@ -197,7 +197,7 @@ def test_missing_password_hash_column_is_added(tmp_path):
     from sqlalchemy import inspect, text
 
     client = _client(tmp_path)
-    client.get("/start")
+    client.get("/drift")
     with app.app_context():
         bind = db.session.get_bind()
         columns = {column["name"] for column in inspect(bind).get_columns("groups")}
@@ -208,7 +208,7 @@ def test_missing_password_hash_column_is_added(tmp_path):
         db.session.execute(text("ALTER TABLE groups DROP COLUMN password_hash"))
         db.session.commit()
         app._schema_ready = False
-    assert client.get("/start").status_code == 200
+    assert client.get("/drift").status_code == 200
     with app.app_context():
         columns = {
             column["name"]
@@ -221,12 +221,12 @@ def test_missing_finale_bonus_column_is_added(tmp_path):
     from sqlalchemy import inspect, text
 
     client = _client(tmp_path)
-    client.get("/start")
+    client.get("/drift")
     with app.app_context():
         db.session.execute(text("ALTER TABLE trip_players DROP COLUMN finale_bonus"))
         db.session.commit()
         app._schema_ready = False
-    assert client.get("/start").status_code == 200
+    assert client.get("/drift").status_code == 200
     with app.app_context():
         columns = {
             column["name"]
@@ -237,23 +237,23 @@ def test_missing_finale_bonus_column_is_added(tmp_path):
 
 def test_long_group_name_is_rejected(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     rejected = client.post(
-        "/start/groups", data={"name": "A" * 121, "password": "gruppa"}
+        "/drift/groups", data={"name": "A" * 121, "password": "gruppa"}
     )
     assert rejected.status_code == 200
     assert "Navnet er for langt." in rejected.get_data(as_text=True)
-    assert "A" * 121 not in client.get("/start").get_data(as_text=True)
+    assert "A" * 121 not in client.get("/drift").get_data(as_text=True)
 
 
 def test_strokes_stay_inside_the_group(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     path = client.post(
-        "/start/groups", data={"name": "Fjord", "password": "gruppa"}
+        "/drift/groups", data={"name": "Fjord", "password": "gruppa"}
     ).headers["Location"]
     other = client.post(
-        "/start/groups", data={"name": "Algarve", "password": "gruppa"}
+        "/drift/groups", data={"name": "Algarve", "password": "gruppa"}
     ).headers["Location"]
     enter_group(client, path)
     client.post(path + "/players", data={"name": "Ada", "handicap": "12.4"})
@@ -300,11 +300,11 @@ def test_organizer_deletes_the_group_and_keeps_the_course(tmp_path):
     from database import CourseTee, GolfCourse, Group, GroupAlias, Player, Round, RoundScore, Trip
 
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
-    created = client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    client.post("/drift", data={"secret": "verify-secret"})
+    created = client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"})
     assert created.status_code == 302
     path = created.headers["Location"]
-    kept = client.post("/start/groups", data={"name": "Algarve", "password": "gruppa"})
+    kept = client.post("/drift/groups", data={"name": "Algarve", "password": "gruppa"})
     assert kept.status_code == 302
     enter_group(client, path)
     added = client.post(path + "/players", data={"name": "Ada", "handicap": "12.4"})
@@ -367,11 +367,11 @@ def test_organizer_deletes_the_group_and_keeps_the_course(tmp_path):
         event.listen(engine, "connect", _enforce_foreign_keys)
         db.session.remove()
         engine.dispose()
-    start = client.get("/start")
-    assert "Slett gruppe" in start.get_data(as_text=True)
-    deleted = client.post(f"/start/groups/{group_id}/delete", data={"name": "Kyst"})
+    drift = client.get("/drift")
+    assert "Slett gruppe" in drift.get_data(as_text=True)
+    deleted = client.post(f"/drift/groups/{group_id}/delete", data={"name": "Kyst"})
     assert deleted.status_code == 302
-    assert deleted.headers["Location"] == "/start"
+    assert deleted.headers["Location"] == "/drift"
     page = client.get(deleted.headers["Location"])
     body = page.get_data(as_text=True)
     assert page.status_code == 200
@@ -398,11 +398,11 @@ def test_organizer_deletes_the_group_and_keeps_the_course(tmp_path):
 
 def test_wrong_delete_name_keeps_the_group(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
-    created = client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    client.post("/drift", data={"secret": "verify-secret"})
+    created = client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"})
     assert created.status_code == 302
     rejected = client.post(
-        f"/start/groups/{_group_id('Fjord')}/delete",
+        f"/drift/groups/{_group_id('Fjord')}/delete",
         data={"name": "fjord"},
     )
     assert rejected.status_code == 200
@@ -415,11 +415,11 @@ def test_wrong_delete_name_keeps_the_group(tmp_path):
 
 def test_a_visitor_cannot_delete_a_group(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
-    client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    client.post("/drift", data={"secret": "verify-secret"})
+    client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"})
     visitor = app.test_client()
     denied = visitor.post(
-        f"/start/groups/{_group_id('Fjord')}/delete",
+        f"/drift/groups/{_group_id('Fjord')}/delete",
         data={"name": "Fjord"},
     )
     assert denied.status_code == 200
@@ -427,28 +427,28 @@ def test_a_visitor_cannot_delete_a_group(tmp_path):
     assert "Kode" in body
     assert "Fjord" not in body
     assert "Slett gruppe" not in body
-    kept = client.get("/start")
+    kept = client.get("/drift")
     assert kept.status_code == 200
     assert "Fjord" in kept.get_data(as_text=True)
 
 
 def test_delete_without_csrf_keeps_the_group(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
-    client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    client.post("/drift", data={"secret": "verify-secret"})
+    client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"})
     posted = client.post(
-        f"/start/groups/{_group_id('Fjord')}/delete",
+        f"/drift/groups/{_group_id('Fjord')}/delete",
         data={"name": "Fjord"},
         csrf=False,
     )
     assert posted.status_code == 400
-    kept = client.get("/start")
+    kept = client.get("/drift")
     assert kept.status_code == 200
     assert "Fjord" in kept.get_data(as_text=True)
 
 
 def test_delete_of_a_missing_group_is_not_found(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
-    missing = client.post("/start/groups/999999/delete", data={"name": "Fjord"})
+    client.post("/drift", data={"secret": "verify-secret"})
+    missing = client.post("/drift/groups/999999/delete", data={"name": "Fjord"})
     assert missing.status_code == 404

@@ -1,0 +1,22 @@
+- banner:
+  - link "Fjord":
+    - /url: /
+- main:
+  - heading "Fjord" [level=1]
+  - link "Mottatte slag":
+    - /url: /g/fjord/mottatte-slag
+  - link "Endre navn":
+    - /url: /g/fjord/navn
+  - link "Ny spiller":
+    - /url: /g/fjord/players
+  - link "Baner":
+    - /url: /baner
+  - heading "Turer" [level=2]
+  - link "Ny tur":
+    - /url: /g/fjord/trips
+  - paragraph: Ingen turer ennå.
+  - text: Bytt passord
+  - textbox "Bytt passord"
+  - button "Lagre"
+- contentinfo:
+  - paragraph: Golf - et Owen Labs produkt

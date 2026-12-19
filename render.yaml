@@ -17,5 +17,5 @@ services:
       # Set both in the Render dashboard. A blueprint sync must not clear them.
       - key: FLASK_SECRET_KEY
         sync: false
-      - key: ORGANIZER_SECRET
+      - key: ADMIN_SECRET
         sync: false

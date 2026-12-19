@@ -1,0 +1,24 @@
+- banner:
+  - link "Fore":
+    - /url: /
+- main:
+  - paragraph: Organisator
+  - heading "Drift" [level=1]
+  - text: Gruppenavn
+  - textbox "Gruppenavn" [required]
+  - text: Passord
+  - textbox "Passord" [required]
+  - button "Opprett gruppe"
+  - list:
+    - listitem:
+      - link "Fjord":
+        - /url: /g/fjord
+      - paragraph: Passord satt
+      - text: Passord
+      - textbox "Passord"
+      - button "Lagre"
+      - text: Gruppenavn
+      - textbox "Gruppenavn"
+      - button "Slett gruppe"
+- contentinfo:
+  - paragraph: Golf - et Owen Labs produkt

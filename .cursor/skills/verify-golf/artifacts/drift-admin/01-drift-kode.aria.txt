@@ -1,0 +1,11 @@
+- banner:
+  - link "Fore":
+    - /url: /
+- main:
+  - paragraph: Organisator
+  - heading "Drift" [level=1]
+  - text: Kode
+  - textbox "Kode" [required]
+  - button "Fortsett"
+- contentinfo:
+  - paragraph: Golf - et Owen Labs produkt

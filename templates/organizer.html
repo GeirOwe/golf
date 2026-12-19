@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}Start{% endblock %}
+{% block title %}Drift{% endblock %}
 
 {% block content %}
 <section class="section section--narrow">
   <div class="section__head">
     <p class="eyebrow">Organisator</p>
-    <h1>Start</h1>
+    <h1>Drift</h1>
   </div>
   {% if organizer %}
   <form class="form" method="post" action="{{ url_for('create_group') }}">
@@ -71,7 +71,7 @@
   <p class="empty">Ingen grupper ennå.</p>
   {% endif %}
   {% else %}
-  <form class="form" method="post" action="{{ url_for('start') }}">
+  <form class="form" method="post" action="{{ url_for('drift') }}">
     {% include "_csrf.html" %}
     <div class="field">
       <label for="secret">Kode</label>

@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, inspect, text
 
 os.environ["FLASK_ENV"] = "production"
 os.environ["FLASK_SKIP_DOTENV"] = "1"
-os.environ["ORGANIZER_SECRET"] = "verify-secret"
+os.environ["ADMIN_SECRET"] = "verify-secret"
 os.environ["FLASK_SECRET_KEY"] = "verify-flask-secret"
 _DB_PATH = Path(tempfile.mkdtemp(prefix="golf-courses-")) / "golf.db"
 os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
@@ -844,9 +844,9 @@ def test_course_home_returns_to_the_open_group_or_trip(tmp_path):
     assert '<a class="brand" href="/">Baner</a>' in alone
     assert 'href="/">Hjem</a>' in alone
 
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     group = client.post(
-        "/start/groups", data={"name": "Fjord", "password": "gruppa"}
+        "/drift/groups", data={"name": "Fjord", "password": "gruppa"}
     ).headers["Location"]
     enter_group(client, group)
     client.get(group)
