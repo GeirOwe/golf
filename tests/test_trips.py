@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 
 os.environ["FLASK_ENV"] = "production"
 os.environ["FLASK_SKIP_DOTENV"] = "1"
-os.environ["ORGANIZER_SECRET"] = "verify-secret"
+os.environ["ADMIN_SECRET"] = "verify-secret"
 os.environ["FLASK_SECRET_KEY"] = "verify-flask-secret"
 _DB_PATH = Path(tempfile.mkdtemp(prefix="golf-trips-")) / "golf.db"
 os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
@@ -38,7 +38,7 @@ def _client(tmp_path):
 
 
 def _open_group(client, name):
-    opened = client.post("/start/groups", data={"name": name, "password": "gruppa"})
+    opened = client.post("/drift/groups", data={"name": name, "password": "gruppa"})
     assert opened.status_code == 302
     path = opened.headers["Location"]
     enter_group(client, path)
@@ -59,7 +59,7 @@ def _chrome(body, name):
 
 def test_new_trip_keeps_unchecked_players_and_earlier_rounds(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     algarve = _open_group(client, "Algarve")
     enter_group(client, lisboa)
@@ -255,7 +255,7 @@ def test_new_trip_keeps_unchecked_players_and_earlier_rounds(tmp_path):
 
 def test_trip_reads_handicap_from_player_list(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     client.post(lisboa + "/players", data={"name": "Ada", "handicap": "12.4"})
     client.post(lisboa + "/players", data={"name": "Bo", "handicap": "8"})
@@ -311,7 +311,7 @@ def test_trip_reads_handicap_from_player_list(tmp_path):
 
 def test_leaving_a_trip_removes_that_players_scores(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     for name, handicap in (("Ada", "12.4"), ("Bo", "8")):
         assert client.post(
@@ -379,7 +379,7 @@ def test_leaving_a_trip_removes_that_players_scores(tmp_path):
 
 def test_new_round_defaults_to_the_mens_tee_when_both_genders_exist(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     group = _open_group(client, "Fjord")
     trip = client.post(
         group + "/trips",
@@ -411,7 +411,7 @@ def test_new_round_defaults_to_the_mens_tee_when_both_genders_exist(tmp_path):
 
 def test_round_shows_received_strokes_for_its_tee(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     other = _open_group(client, "Algarve")
     enter_group(client, lisboa)
@@ -594,7 +594,7 @@ def test_handicap_column_dropped_and_scores_stay(tmp_path):
 
 def test_trip_flight_setup_generates_and_regenerates(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     names = [
         ("Ada", "12.4"), ("Bo", "8"), ("Cia", "3"), ("Dag", "5"),
@@ -674,7 +674,7 @@ def _flight_trip_with_plan(client, path, names):
 
 def test_flights_survive_player_leaving_trip(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     path = _open_group(client, "Lisboa")
     trip, flights, players = _flight_trip_with_plan(
         client,
@@ -698,7 +698,7 @@ def test_flights_survive_player_leaving_trip(tmp_path):
 
 def test_flights_survive_player_deleted_from_group(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     path = _open_group(client, "Lisboa")
     trip, flights, players = _flight_trip_with_plan(
         client,
@@ -715,7 +715,7 @@ def test_flights_survive_player_deleted_from_group(tmp_path):
 
 def test_flights_mark_stale_when_player_joins(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     path = _open_group(client, "Lisboa")
     trip, flights, players = _flight_trip_with_plan(
         client,
@@ -735,7 +735,7 @@ def test_flights_mark_stale_when_player_joins(tmp_path):
 
 def test_flights_can_unlock_all_days(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     path = _open_group(client, "Lisboa")
     trip, flights, players = _flight_trip_with_plan(
         client,
@@ -777,7 +777,7 @@ def test_flights_can_unlock_all_days(tmp_path):
 
 def test_flights_stale_roster_with_locks_can_regenerate(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     path = _open_group(client, "Lisboa")
     trip, flights, players = _flight_trip_with_plan(
         client,

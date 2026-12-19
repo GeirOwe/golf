@@ -7,7 +7,7 @@ from pathlib import Path
 
 os.environ["FLASK_ENV"] = "production"
 os.environ["FLASK_SKIP_DOTENV"] = "1"
-os.environ["ORGANIZER_SECRET"] = "verify-secret"
+os.environ["ADMIN_SECRET"] = "verify-secret"
 os.environ["FLASK_SECRET_KEY"] = "verify-flask-secret"
 _DB_PATH = Path(tempfile.mkdtemp(prefix="golf-flights-")) / "golf.db"
 os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()

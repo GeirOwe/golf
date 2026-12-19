@@ -7,7 +7,7 @@ from sqlalchemy import create_engine
 
 os.environ["FLASK_ENV"] = "production"
 os.environ["FLASK_SKIP_DOTENV"] = "1"
-os.environ["ORGANIZER_SECRET"] = "verify-secret"
+os.environ["ADMIN_SECRET"] = "verify-secret"
 os.environ["FLASK_SECRET_KEY"] = "verify-flask-secret"
 _DB_PATH = Path(tempfile.mkdtemp(prefix="golf-oom-")) / "golf.db"
 os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
@@ -38,7 +38,7 @@ def _client(tmp_path):
 
 
 def _open_group(client, name):
-    opened = client.post("/start/groups", data={"name": name, "password": "gruppa"})
+    opened = client.post("/drift/groups", data={"name": name, "password": "gruppa"})
     assert opened.status_code == 302
     path = opened.headers["Location"]
     enter_group(client, path)
@@ -107,7 +107,7 @@ def test_oom_table_drops_zero_and_ranks_ties_by_handicap():
 
 def test_scores_feed_the_trip_table_and_ignore_other_rounds(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     algarve = _open_group(client, "Algarve")
     enter_group(client, lisboa)
@@ -252,8 +252,8 @@ def test_duplicate_round_scores_collapse_before_the_unique_index(tmp_path):
     from sqlalchemy.exc import IntegrityError
 
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
-    client.post("/start/groups", data={"name": "Fjord", "password": "gruppa"})
+    client.post("/drift", data={"secret": "verify-secret"})
+    client.post("/drift/groups", data={"name": "Fjord", "password": "gruppa"})
     with app.app_context():
         db.session.execute(text("ALTER TABLE round_scores RENAME TO round_scores_old"))
         db.session.execute(text(
@@ -271,7 +271,7 @@ def test_duplicate_round_scores_collapse_before_the_unique_index(tmp_path):
         db.session.execute(text("DROP TABLE round_scores_old"))
         db.session.commit()
         app._schema_ready = False
-    assert client.get("/start").status_code == 200
+    assert client.get("/drift").status_code == 200
     with app.app_context():
         rows = db.session.execute(text(
             "SELECT score FROM round_scores ORDER BY id"

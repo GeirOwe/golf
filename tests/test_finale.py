@@ -7,7 +7,7 @@ from sqlalchemy import create_engine
 
 os.environ["FLASK_ENV"] = "production"
 os.environ["FLASK_SKIP_DOTENV"] = "1"
-os.environ["ORGANIZER_SECRET"] = "verify-secret"
+os.environ["ADMIN_SECRET"] = "verify-secret"
 os.environ["FLASK_SECRET_KEY"] = "verify-flask-secret"
 _DB_PATH = Path(tempfile.mkdtemp(prefix="golf-finale-")) / "golf.db"
 os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
@@ -38,7 +38,7 @@ def _client(tmp_path):
 
 
 def _open_group(client, name):
-    opened = client.post("/start/groups", data={"name": name, "password": "gruppa"})
+    opened = client.post("/drift/groups", data={"name": name, "password": "gruppa"})
     assert opened.status_code == 302
     path = opened.headers["Location"]
     enter_group(client, path)
@@ -96,7 +96,7 @@ def test_finale_table_breaks_ties_by_handicap_and_adds_the_bonus():
 
 def test_finale_bonus_locks_and_the_finale_round_stays_out_of_oom(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     algarve = _open_group(client, "Algarve")
     enter_group(client, lisboa)
@@ -259,7 +259,7 @@ def test_finale_bonus_locks_and_the_finale_round_stays_out_of_oom(tmp_path):
 
 def test_finale_lock_follows_kind_changes_and_cleared_scores(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     for name, handicap in (("Ada", "12.4"), ("Bo", "8")):
         assert client.post(
@@ -320,7 +320,7 @@ def test_finale_lock_follows_kind_changes_and_cleared_scores(tmp_path):
 
 def test_live_bonus_follows_player_id_when_names_match(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     for handicap in ("12.4", "8"):
         assert client.post(
@@ -356,7 +356,7 @@ def test_live_bonus_follows_player_id_when_names_match(tmp_path):
 
 def test_training_round_stays_out_of_oom_and_finale(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     group = _open_group(client, "Fjord")
     assert client.post(
         group + "/players",

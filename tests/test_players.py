@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 
 os.environ["FLASK_ENV"] = "production"
 os.environ["FLASK_SKIP_DOTENV"] = "1"
-os.environ["ORGANIZER_SECRET"] = "verify-secret"
+os.environ["ADMIN_SECRET"] = "verify-secret"
 os.environ["FLASK_SECRET_KEY"] = "verify-flask-secret"
 _DB_PATH = Path(tempfile.mkdtemp(prefix="golf-players-")) / "golf.db"
 os.environ["DATABASE_URL"] = "sqlite:///" + _DB_PATH.resolve().as_posix()
@@ -39,7 +39,7 @@ def _client(tmp_path):
 
 
 def _open_group(client, name):
-    opened = client.post("/start/groups", data={"name": name, "password": "gruppa"})
+    opened = client.post("/drift/groups", data={"name": name, "password": "gruppa"})
     assert opened.status_code == 302
     path = opened.headers["Location"]
     enter_group(client, path)
@@ -48,7 +48,7 @@ def _open_group(client, name):
 
 def test_rejects_impossible_handicaps_and_long_names(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     path = _open_group(client, "Fjord")
     low = client.post(path + "/players", data={"name": "Ada", "handicap": "-1"})
     assert "0.0 til 54.0" in low.get_data(as_text=True)
@@ -64,7 +64,7 @@ def test_deleting_a_player_removes_their_scores(tmp_path):
     from database import CourseTee, GolfCourse, Round, RoundScore, Trip, TripPlayer
 
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     path = _open_group(client, "Fjord")
     client.post(path + "/players", data={"name": "Ada", "handicap": "12.4"})
     with app.app_context():
@@ -97,7 +97,7 @@ def test_deleting_a_player_removes_their_scores(tmp_path):
 
 def test_handicap_limit_and_group_query(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     _open_group(client, "Fjord")
     _open_group(client, "Algarve")
 
@@ -138,7 +138,7 @@ def _edit_path(client, group_path, name):
 
 def test_player_pages_stay_on_the_group(tmp_path):
     client = _client(tmp_path)
-    client.post("/start", data={"secret": "verify-secret"})
+    client.post("/drift", data={"secret": "verify-secret"})
     lisboa = _open_group(client, "Lisboa")
     algarve = _open_group(client, "Algarve")
     enter_group(client, lisboa)
