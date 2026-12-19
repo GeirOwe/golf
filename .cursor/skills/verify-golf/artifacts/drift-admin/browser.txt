@@ -1,0 +1,11 @@
+home heading=Innlogging
+GET /drift status=200 title='Drift'
+  X-Robots-Tag='noindex, nofollow'
+  Cache-Control='no-store'
+wrong Kode -> 'Feil kode.' and no group form
+right Kode -> group form shown
+after Opprett gruppe url=/?gruppe=fjord&next=/g/fjord heading='Innlogging'
+login url=/g/fjord heading=Fjord title='Fjord'
+/drift lists Fjord=True 'Passord satt'=True
+after Lagre url=/drift title='Drift'
+GET /start status=404 final_url=/start heading='Fore!'

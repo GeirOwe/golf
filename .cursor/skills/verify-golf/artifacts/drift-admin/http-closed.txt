@@ -1,0 +1,24 @@
+=== ADMIN_SECRET=[<unset>]
+PASS GET /drift without ADMIN_SECRET is 503 (503)
+PASS 503 page has no Kode field
+PASS 503 sends Cache-Control: no-store
+PASS POST /drift with empty code is 503 (503)
+PASS POST /drift/groups is 503 (503)
+PASS GET /start is 404 (404)
+exit=0
+=== ADMIN_SECRET=[]
+PASS GET /drift without ADMIN_SECRET is 503 (503)
+PASS 503 page has no Kode field
+PASS 503 sends Cache-Control: no-store
+PASS POST /drift with empty code is 503 (503)
+PASS POST /drift/groups is 503 (503)
+PASS GET /start is 404 (404)
+exit=0
+=== ADMIN_SECRET=[   ]
+PASS GET /drift without ADMIN_SECRET is 503 (503)
+PASS 503 page has no Kode field
+PASS 503 sends Cache-Control: no-store
+PASS POST /drift with empty code is 503 (503)
+PASS POST /drift/groups is 503 (503)
+PASS GET /start is 404 (404)
+exit=0

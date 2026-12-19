@@ -1,0 +1,12 @@
+feature=drift-admin
+run_id=20261219091611-9589
+url=http://127.0.0.1:44997
+entry=/drift then / then /drift then /start
+browser=Chrome 157 headless via Playwright, reduced motion
+observed=GET /drift 200, title Drift, X-Robots-Tag noindex, nofollow, Cache-Control no-store. Wrong Kode showed Feil kode. and no group form. Kode verify-secret showed the group form. Opprett gruppe Fjord with Passord hemmelig left the browser on /?gruppe=fjord. Login Fjord/hemmelig opened /g/fjord, title Fjord. /drift listed Fjord with Passord satt. Lagre returned to /drift. GET /start was 404 Fore! with no redirect.
+sql=sqlite.txt (Fjord has a password hash)
+server=gunicorn -c gunicorn.conf.py app:app, 2 workers, DATABASE_URL postgresql://127.0.0.1:5432/golf_test
+http_postgres=http-postgres.txt (24 checks: rate limit, Retry-After 600, headers, non-ASCII code, create, password, typed-name delete, /start 404)
+http_closed=http-closed.txt (ADMIN_SECRET unset, empty, three spaces: /drift 503)
+app_log=gunicorn-app-log.txt (IP only, no code, password or cookie)
+files=01-drift-kode, 02-group-fjord, 03-drift-groups, 04-start-404 (.png and .aria.txt), browser.txt
